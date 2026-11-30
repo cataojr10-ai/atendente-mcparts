@@ -2,6 +2,7 @@
 // Dados no D1 (binding DB). Senha no segredo PAINEL_SENHA. Endereco: /painel
 
 import { resumoDoDia, resumoEmTexto } from "./resumo.js";
+import { relatorioSemEstoque } from "./semestoque.js";
 
 let pronto = false;
 async function preparar(env) {
@@ -157,6 +158,7 @@ export async function painel(request, env, url, deps) {
       if (url.searchParams.get("formato") === "texto") return new Response(resumoEmTexto(r), { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
       return json(r);
     }
+    if (rota === "sem-estoque") return json(await relatorioSemEstoque(env, url.searchParams.get("dia")));
     if (rota === "mensagens") {
       const tel = soNumero(url.searchParams.get("tel"));
       if (!tel) return json({ erro: "Conversa inválida" }, 400);

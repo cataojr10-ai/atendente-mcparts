@@ -21,6 +21,10 @@ Tabela `config` do D1 `painel-mcparts`:
 - `regras`: as regras do atendente editadas no painel.
 - `dias_fechados`: feriados e dias sem expediente, no formato `AAAA-MM-DD`, separados por vírgula. Nesses dias o robô trata a loja como fechada.
 
+## Peças sem cadastro x estoque zerado
+
+Quando o robô diz "não temos", ele consulta o cadastro do GestaoClick sem filtro de estoque e grava o motivo na tabela `buscas_sem_estoque` (e no log do Cloudflare, linha `sem estoque:`). Motivos: `sem_cadastro` (nenhum produto ativo), `estoque_zerado`, `outra_variante` (há estoque, mas cor/versão pedida não) e `indeterminado` (sem tokens GC_ACCESS_TOKEN/GC_SECRET_TOKEN no worker ou erro da API). Relatório do dia: `/painel/api/sem-estoque?dia=AAAA-MM-DD` (`pecas_para_comprar` = só `sem_cadastro`).
+
 ## Histórico
 
 - 21/11/2026: commit inicial com o código que estava no ar (versão `edd5e813`), já com as correções de feriado (dias fechados, resposta a "estão abertos?" e aviso com o robô desligado).

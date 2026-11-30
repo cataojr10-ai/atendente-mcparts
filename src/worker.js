@@ -19,6 +19,7 @@
 //   Meta : https://SEU-ROBO.workers.dev/meta/WEBHOOK_SEGREDO
 
 import { registrar, estado, lerRegras, roboLigado, bloqueado, painel } from "./painel.js";
+import { classificar, registrarBusca } from "./semestoque.js";
 
 const MODELO_PADRAO = "claude-haiku-5-5";
 const MAX_HISTORICO = 20;          // mensagens guardadas por cliente
@@ -230,7 +231,19 @@ function montarItens(produtos, termosTipo) {
   return itens;
 }
 const SEM_PECA = new Set(["BOM", "DIA", "BOA", "TARDE", "NOITE", "OI", "OLA", "OPA", "TUDO", "BEM", "CUSTA", "DISPONIVEL", "PQ", "AKI", "QUAL", "QUAIS", "ESSAS", "ESSES", "DESSA", "DESSE", "OK", "TEM", "MANDA", "MANDAR", "RAPIDO", "SIM", "NAO", "CADE", "ESSA", "ESSE", "AI", "AQUI", "PODE", "QUERO", "VALOR", "PRECO", "QUANTO", "TA", "E", "A", "COM", "SEM", "ARO", "JA", "SAIU", "MINHA", "MEU", "FAVOR", "POR", "VC", "VOCE", "VCS", "OBRIGADO", "VLW", "BLZ", "BELEZA", "QTO", "QNTO", "QUANTOS", "VALORES", "PRECOS", "AMIGO", "AMIGA", "AMG", "MANO", "IRMAO", "PATRAO", "CHEFE", "PFV", "PF", "PFVR", "FAZENDO", "ME", "MIM", "TO", "TAH", "ESTA", "VLR", "CONSEGUE", "TERIA", "OBG", "URGENTE", "HOJE", "AGORA", "AINDA", "TB", "TAMBEM", "QUE", "Q", "NO", "NA", "EM", "AE", "KK", "KKK", "KKKK", "KKKKK"]);
+// Consulta o estoque e, se nao achou nada, registra se a peca nao tem cadastro ou esta zerada (nao muda a resposta ao cliente)
 async function buscarEstoque(busca, tipo, env) {
+  const b0 = busca, t0 = tipo;
+  const j = await buscarEstoqueBase(busca, tipo, env);
+  if (j && j.disponivel === false && !j.sem_peca && !j.perguntar) {
+    try {
+      const r = await classificar(b0, t0, env, { termosDoTipo, palavras, filtrarPorPalavras, consultarGC, montarItens, normalizar, singular });
+      await registrarBusca(env, env.__tel, b0, t0, r);
+    } catch (e) { console.log("erro: diagnostico sem estoque", e && e.message); }
+  }
+  return j;
+}
+async function buscarEstoqueBase(busca, tipo, env) {
   const resto = normalizar(busca).replace(/[^A-Z0-9 ]/g, " ").split(" ").filter((w) => w && !SEM_PECA.has(w) && !IGNORAR.has(w));
   if (!resto.length) {
     return { sem_peca: true, mensagem: "A busca não tem nome de peça nem modelo. Não diga que não temos: use o modelo e a peça da conversa, ou chame o atendente." };
@@ -489,6 +502,7 @@ function agoraBrasilia() {
 // Gera a resposta do atendente para um cliente. Retorna { texto, chamouHumano, motivo }.
 async function responder(env, tel, textoCliente, extra, imgUrl) {
   env.__ctx = String(textoCliente || "");
+  env.__tel = tel;
   const hist = await lerHistorico(env, tel);
   hist.push({ role: "user", content: textoCliente });
   const conversa = hist.map((m) => ({ role: m.role, content: m.content }));
