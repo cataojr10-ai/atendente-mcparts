@@ -22,7 +22,7 @@ import { registrar, estado, lerRegras, roboLigado, bloqueado, painel } from "./p
 import { classificar, registrarBusca } from "./semestoque.js";
 import { rodarAgendado } from "./agendado.js";
 
-// [import:falhas]
+import { registrarFalha } from "./falhas.js";
 
 // [import:espera]
 
@@ -527,6 +527,7 @@ async function responder(env, tel, textoCliente, extra, imgUrl) {
       ] };
     } catch (e) {
       console.log("foto erro", e && e.message);
+      await registrarFalha(env, tel, "foto", e);
       conversa[conversa.length - 1] = { role: "user", content: ultimo + "\n\n(Instrução do sistema: o cliente mandou uma foto que não consegui abrir. Se a mensagem não disser a peça e o modelo, chame o atendente humano.)" };
     }
   }
@@ -536,11 +537,12 @@ async function responder(env, tel, textoCliente, extra, imgUrl) {
   let motivo = "";
   let texto = "";
 
+  let terminou = false;
   for (let rodada = 0; rodada < 8; rodada++) {
     const resp = await chamarClaude(env, system, conversa);
     conversa.push({ role: "assistant", content: resp.content });
     texto = resp.content.filter((b) => b.type === "text").map((b) => b.text).join("\n").trim();
-    if (resp.stop_reason !== "tool_use") break;
+    if (resp.stop_reason !== "tool_use") { terminou = true; break; }
 
     const resultados = [];
     for (const b of resp.content) {
@@ -557,6 +559,7 @@ async function responder(env, tel, textoCliente, extra, imgUrl) {
           saida = { erro: "ferramenta desconhecida" };
         }
       } catch (e) {
+        await registrarFalha(env, tel, "ferramenta", b.name + ": " + ((e && e.message) || e));
         saida = { erro: "falha na consulta", mensagem: "Diga que um atendente vai responder em seguida." };
       }
       resultados.push({ type: "tool_result", tool_use_id: b.id, content: JSON.stringify(saida) });
@@ -564,7 +567,8 @@ async function responder(env, tel, textoCliente, extra, imgUrl) {
     conversa.push({ role: "user", content: resultados });
   }
 
-  if (!texto) texto = "Um atendente vai te responder em seguida. 👍";
+  if (!terminou) await registrarFalha(env, tel, "rodadas_esgotadas", "a IA seguiu pedindo consultas ate o limite de 8 rodadas");
+  if (!texto) { await registrarFalha(env, tel, "resposta_vazia", "a IA nao devolveu texto"); texto = "Um atendente vai te responder em seguida. 👍"; }
   hist.push({ role: "assistant", content: texto }); // guarda so o texto final (memoria leve)
   await salvarHistorico(env, tel, hist);
   return { texto, chamouHumano, motivo };
@@ -1073,6 +1077,7 @@ async function mensagemDoCliente(env, tel, texto, enviar) {
   catch (e) {
     // Claude fora do ar (chave, credito...): nao deixa o cliente sem nada, passa para o atendente
     console.log("erro: Claude falhou", e && e.message);
+    await registrarFalha(env, tel, "claude_api", e);
     if (!(await aindaUltimo())) return;
     await env.MEMORIA.delete("pend:" + tel);
     await passarParaHumano(env, tel, textoTodo, enviar);
@@ -1086,6 +1091,7 @@ async function mensagemDoCliente(env, tel, texto, enviar) {
   // 🔴 na frente: na lista do WhatsApp a loja ve quem precisa de resposta humana
   // o modelo as vezes copia a instrucao do prompt ("Se o cliente pergunta sobre entrega...") em vez de responder
   const vazou = /^\s*(Se|Quando|Caso) (o )?cliente/i.test(String(resposta || "")) || /Instru[çc][ãa]o do sistema/i.test(String(resposta || ""));
+  if (vazou) await registrarFalha(env, tel, "resposta_vazada", String(resposta || "").slice(0, 150));
   let resp2 = String(vazou ? (/entrega|bairro|cidade|frete/i.test(textoTodo) ? "Qual é o bairro? Um atendente confirma se entregamos aí. 😊" : "Ok") : resposta || "").replace(/um minuto,? j[áa] te respond[oe]u?\s*😊?/gi, "Ok").replace(/\n{3,}/g, "\n\n").trim() || "Ok";
   resp2 = arrumarPedido(resp2) || "Ok";
   // "nao temos" igual ao que acabou de mandar: se o cliente pediu outro modelo, responde normal;
@@ -1167,7 +1173,7 @@ async function apagarZapi(env, tel, id) { try { const inst = (String(env.ZAPI_IN
 function corrigirTranscricao(t) {
   return String(t || "").replace(/(^|[.!?]\s+)((?:ô|ó|oh|ei|opa|fala)[, ]+)?cart[ãa]o\s*,/gi, (m, a, b) => a + (b || "") + "Catão,");
 }
-async function transcrever(env, url) { try { const b = new Uint8Array(await (await fetch(url)).arrayBuffer()); let s = ""; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode.apply(null, b.subarray(i, i + 32768)); const a64 = btoa(s); let r; try { r = await env.AI.run("@cf/openai/whisper-large-v3-turbo", { audio: a64, language: "pt", initial_prompt: "Catão, M&C Parts. Tela, bateria, dock, tampa, iPhone, Xiaomi, Redmi Note, Poco, Samsung, Moto G, Realme, com aro, sem aro, Vivid, OLED, incell." }); } catch (e1) { console.log("audio sem prompt", e1 && e1.message); r = await env.AI.run("@cf/openai/whisper-large-v3-turbo", { audio: a64, language: "pt" }); } return corrigirTranscricao(String((r && r.text) || "").trim()); } catch (e) { console.log("audio erro", e && e.message); return ""; } } async function webhookZapi(body, env) {
+async function transcrever(env, url) { try { const b = new Uint8Array(await (await fetch(url)).arrayBuffer()); let s = ""; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode.apply(null, b.subarray(i, i + 32768)); const a64 = btoa(s); let r; try { r = await env.AI.run("@cf/openai/whisper-large-v3-turbo", { audio: a64, language: "pt", initial_prompt: "Catão, M&C Parts. Tela, bateria, dock, tampa, iPhone, Xiaomi, Redmi Note, Poco, Samsung, Moto G, Realme, com aro, sem aro, Vivid, OLED, incell." }); } catch (e1) { console.log("audio sem prompt", e1 && e1.message); r = await env.AI.run("@cf/openai/whisper-large-v3-turbo", { audio: a64, language: "pt" }); } return corrigirTranscricao(String((r && r.text) || "").trim()); } catch (e) { console.log("audio erro", e && e.message); await registrarFalha(env, "", "audio", e); return ""; } } async function webhookZapi(body, env) {
   if (!body || body.type !== "ReceivedCallback") return;
   if (body.isNewsletter || body.broadcast || body.isStatusReply) return;
   if (body.isGroup) {
@@ -1462,6 +1468,7 @@ export default {
         else if (canal === "omni") await webhookOmni(body, env);
       } catch (e) {
         console.log("erro:", e && e.message);
+        await registrarFalha(env, "", "webhook", e);
       }
     })();
     ctx.waitUntil(tarefa);

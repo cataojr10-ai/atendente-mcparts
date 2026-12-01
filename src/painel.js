@@ -10,7 +10,7 @@ import { relatorioSemEstoque } from "./semestoque.js";
 
 // [import:estoque]
 
-// [import:falhas]
+import { falhasDoDia, falhasHoje } from "./falhas.js";
 
 let pronto = false;
 async function preparar(env) {
@@ -159,13 +159,14 @@ export async function painel(request, env, url, deps) {
 
     if (rota === "conversas") {
       const r = await env.DB.prepare("SELECT c.tel, c.nome, c.ultima, c.ultima_em, c.nao_lidas, c.aguardando, c.motivo, c.pausa_ate, CASE WHEN b.tel IS NULL THEN 0 ELSE 1 END AS bloqueado FROM conversas c LEFT JOIN bloqueados b ON b.tel = c.tel ORDER BY c.ultima_em DESC LIMIT 200").all();
-      return json({ agora, robo_ligado: await roboLigado(env), conversas: r.results || [] });
+      return json({ agora, robo_ligado: await roboLigado(env), falhas_hoje: await falhasHoje(env), conversas: r.results || [] });
     }
     if (rota === "resumo") {
       const r = await resumoDoDia(env, url.searchParams.get("dia"));
       if (url.searchParams.get("formato") === "texto") return new Response(resumoEmTexto(r), { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
       return json(r);
     }
+    if (rota === "falhas") return json(await falhasDoDia(env, url.searchParams.get("dia"), 50)); // Recurso 7
     if (rota === "sem-estoque") return json(await relatorioSemEstoque(env, url.searchParams.get("dia")));
     if (rota === "mensagens") {
       const tel = soNumero(url.searchParams.get("tel"));
@@ -345,7 +346,7 @@ input,textarea{font:inherit;border:1px solid var(--linha);border-radius:8px;padd
 </div>
 <div id="app" hidden>
   <div class="topo"><b>M&amp;C Parts · Atendimento</b>
-    <button id="chave">Robô</button><button id="bTudo">Religar tudo</button><button id="bRegras">Regras</button><button id="bTreinos">Treinamentos</button><button id="bTeste">Testar robô</button><button id="bSair">Sair</button></div>
+    <button id="chave">Robô</button><button id="bTudo">Religar tudo</button><button id="bRegras">Regras</button><button id="bTreinos">Treinamentos</button><button id="bTeste">Testar robô</button><button id="bFalhas" hidden></button><button id="bSair">Sair</button></div>
   <div class="corpo" id="corpo">
     <div class="lista"><div class="abas"><button id="aTodas" class="sel">Todas</button><button id="aFila">Aguardando você</button></div><div class="itens" id="itens"></div></div>
     <div class="chat">
@@ -393,6 +394,7 @@ function sair() { senha = ''; try { localStorage.removeItem('painel_senha'); } c
 function fone(t) { if (t.length >= 12 && t.indexOf('55') === 0) { var d = t.slice(2, 4), n = t.slice(4); return '(' + d + ') ' + n.slice(0, n.length - 4) + '-' + n.slice(-4); } return '+' + t; }
 function hora(ms) { var d = new Date(ms), h = new Date(); var hm = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); return d.toDateString() === h.toDateString() ? hm : d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) + ' ' + hm; }
 function situacao(c) { if (c.bloqueado) return ['Bloqueado', 'st-bl']; if (c.aguardando) return ['Aguardando você', 'st-ag']; if (c.pausa_ate > agoraSrv) return ['Com atendente', 'st-hu']; return ['Robô', 'st-ro']; }
+function pintarFalhas(n) { var b = $('bFalhas'); b.hidden = !n; b.textContent = '⚠ ' + n + (n === 1 ? ' falha da IA hoje' : ' falhas da IA hoje'); }
 function pintarChave() { var b = $('chave'); b.textContent = roboOn ? 'Robô ligado' : 'Robô desligado'; b.className = roboOn ? 'on' : 'off'; }
 function pintarLista() {
   var box = $('itens'); box.textContent = '';
@@ -420,7 +422,7 @@ function pintarCab() {
   $('cMotivo').hidden = !(c.aguardando && c.motivo); $('cMotivo').textContent = 'Cliente pediu atendente: ' + c.motivo;
 }
 async function carregarLista() {
-  var j = await api('conversas'); conversas = j.conversas; agoraSrv = j.agora; roboOn = j.robo_ligado; pintarChave(); pintarLista(); pintarCab();
+  var j = await api('conversas'); conversas = j.conversas; agoraSrv = j.agora; roboOn = j.robo_ligado; pintarChave(); pintarFalhas(j.falhas_hoje || 0); pintarLista(); pintarCab();
 }
 async function carregarMsgs(forcar) {
   if (!atual) return; var tel = atual;
@@ -510,6 +512,12 @@ $('bTreinos').onclick = async function () { $('erroTreinos').textContent = ''; t
 $('trFechar').onclick = function () { $('mTreinos').hidden = true; };
 $('trNovo').onclick = limparTreino;
 $('trSalvar').onclick = function () { var c = { titulo: $('tTitulo').value, texto: $('tTexto').value }; if (treinoId) c.id = treinoId; salvarTreino(c); };
+$('bFalhas').onclick = async function () {
+  try {
+    var j = await api('falhas');
+    alert('Falhas da IA hoje: ' + j.total + (j.por_tipo.length ? ' (' + j.por_tipo.join(', ') + ')' : '') + '\n\n' + j.casos.slice(0, 10).map(function (c) { return c.hora + ' ' + c.tipo + ': ' + c.detalhe; }).join('\n'));
+  } catch (e) { alert(e.message); }
+};
 $('bTeste').onclick = function () { $('mTeste').hidden = false; $('msgTeste').focus(); };
 $('tFechar').onclick = function () { $('mTeste').hidden = true; };
 async function testar() {

@@ -36,6 +36,8 @@ const R_PELICULA = /(^|[^A-Z])(PELICULA|PELICULAS|PELI)([^A-Z]|$)/;
 const R_COMPROVANTE = /(COMPROVANTE|PAGUEI|PIX)/;
 const R_PEDIDO_ROBO = /^PEDIDO ANOTADO/;
 
+import { falhasDoDia } from "./falhas.js";
+
 export async function resumoDoDia(env, dia) {
   const hojeSP = dataSP(Date.now());
   if (!dia || !/^\d{4}-\d{2}-\d{2}$/.test(dia)) dia = hojeSP;
@@ -69,6 +71,7 @@ export async function resumoDoDia(env, dia) {
     pelicula: { total: 0 },
     audios: { total: 0, nao_entendidos: 0, transcritos: 0 },
     possiveis_erros: { total: 0, casos: [] },
+    falhas_ia: { total: 0, por_tipo: [], casos: [] },
   };
   const motivos = {};
   const add = (sec, caso) => { sec.total++; if (sec.casos.length < MAX_CASOS) sec.casos.push(caso); };
@@ -139,7 +142,8 @@ export async function resumoDoDia(env, dia) {
   r.passagens_atendente.por_motivo = Object.keys(motivos).map((k) => k + ": " + motivos[k]);
   r.audios.transcritos = Math.max(0, msgs.filter((x) => x.de === "cliente" && /^\[(áudio|audio)\]/i.test(x.texto)).length - r.audios.nao_entendidos);
   r.audios.nota = "Áudios transcritos entram como texto normal no histórico; só os não entendidos aparecem marcados.";
-  r.nota_erros = "Exceções do servidor (ex.: falha da IA) ainda não são gravadas no banco; só aparecem nos logs do Cloudflare. Aqui vão só sinais vistos nas conversas.";
+  try { r.falhas_ia = await falhasDoDia(env, dia); } catch (e) { console.log("resumo falhas", e && e.message); }
+  r.nota_erros = "falhas_ia = exceções do servidor/IA gravadas no banco desde que este recurso entrou no ar (antes disso só existiam nos logs do Cloudflare). possiveis_erros = sinais vistos nas conversas (cliente reclamando).";
   return r;
 }
 
@@ -162,6 +166,8 @@ export function resumoEmTexto(r) {
   o.push("Áudios não entendidos: " + r.audios.nao_entendidos);
   o.push("Possíveis erros (cliente reclamando): " + r.possiveis_erros.total);
   r.possiveis_erros.casos.forEach((c) => o.push("  - " + c.hora + " …" + c.tel + " cliente '" + c.cliente + "' após robô '" + c.robo_antes + "'"));
+  o.push("Falhas da IA/servidor: " + r.falhas_ia.total + (r.falhas_ia.por_tipo.length ? " [" + r.falhas_ia.por_tipo.join(", ") + "]" : ""));
+  r.falhas_ia.casos.forEach((c) => o.push("  - " + c.hora + (c.tel ? " …" + c.tel : "") + " " + c.tipo + ": " + c.detalhe + (c.msg ? " (cliente: '" + c.msg + "')" : "")));
   o.push(r.nota_erros);
   return o.join(NL);
 }
