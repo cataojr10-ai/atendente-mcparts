@@ -520,7 +520,7 @@ $('trSalvar').onclick = function () { var c = { titulo: $('tTitulo').value, text
 $('bFalhas').onclick = async function () {
   try {
     var j = await api('falhas');
-    alert('Falhas da IA hoje: ' + j.total + (j.por_tipo.length ? ' (' + j.por_tipo.join(', ') + ')' : '') + '\n\n' + j.casos.slice(0, 10).map(function (c) { return c.hora + ' ' + c.tipo + ': ' + c.detalhe; }).join('\n'));
+    alert('Falhas da IA hoje: ' + j.total + (j.por_tipo.length ? ' (' + j.por_tipo.join(', ') + ')' : '') + '\\n\\n' + j.casos.slice(0, 10).map(function (c) { return c.hora + ' ' + c.tipo + ': ' + c.detalhe; }).join('\\n'));
   } catch (e) { alert(e.message); }
 };
 $('bTeste').onclick = function () { $('mTeste').hidden = false; $('msgTeste').focus(); };
