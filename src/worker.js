@@ -610,7 +610,7 @@ async function histDaLoja(env, tel, texto) {
     const conteudo = ls.length ? ls.join("\n") : String(texto || "").slice(0, 800);
     if (!conteudo) return;
     if (!hist.length) hist.push({ role: "user", content: "(conversa com o atendente da loja)" });
-    hist.push({ role: "assistant", content: conteudo });
+    hist.push({ role: "assistant", content: conteudo, loja: true });
     await salvarHistorico(env, tel, hist);
   } catch (e) { console.log("hist loja", e && e.message); }
 }
@@ -1092,8 +1092,9 @@ async function mensagemDoCliente(env, tel, texto, enviar) {
       if (!novoModelo) { await salvarHistorico(env, tel, histAntes); await passarParaHumano(env, tel, textoTodo, enviar); return; }
     } }
   // ia mandar a mesma resposta de antes: o cliente nao ficou satisfeito, chama o atendente
-  { const ultR = [...histAntes].reverse().find((m) => m.role === "assistant" && typeof m.content === "string");
-    if (!chamouHumano && ultR && normalizar(ultR.content) === normalizar(resp2) && /R\$ \d/.test(resp2)) {
+  { const ultR = [...histAntes].reverse().find((m) => m.role === "assistant" && typeof m.content === "string" && !m.loja); // msg da loja nao conta como "resposta repetida" (01/12 Lopezzk TELA A32)
+    const ultAssist = [...histAntes].reverse().find((m) => m.role === "assistant" && typeof m.content === "string");
+    if (!chamouHumano && ultR && ultAssist === ultR && normalizar(ultR.content) === normalizar(resp2) && /R\$ \d/.test(resp2)) {
       await enviar(env, tel, "🔴 Ok"); await registrar(env, tel, "robo", "Ok");
       const hh = await lerHistorico(env, tel); if (hh.length) { hh[hh.length - 1] = { role: "assistant", content: "Ok" }; await salvarHistorico(env, tel, hh); }
       await pausar(env, tel); await estado(env, tel, { aguardando: 1, motivo: "Repetiu a pergunta: " + textoTodo.slice(0, 100), pausa_ate: Date.now() + PAUSA_TTL * 1000 });
