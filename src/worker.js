@@ -630,15 +630,15 @@ async function mensagemDaLoja(env, tel, texto, enviar) {
     await estado(env, tel, { aguardando: 0, motivo: "", pausa_ate: 0 });
     return;
   }
-  // Lista de precos mandada pela loja (3+ itens com preco): pausa curta (5 min), senao o robo
+  // Mensagem da loja com preco (1+ itens): pausa curta (3 min), senao o robo
   // ficava mudo 1h quando o cliente respondia a lista pedindo uma peca (01/12 12h07, "Tampa 11 pro max")
-  const ehLista = listaDaLoja(texto).length >= 3;
-  const pausaSeg = ehLista ? 300 : 3600;
+  const ehLista = listaDaLoja(texto).length >= 1 || /\d{2,4},\d{2}/.test(String(texto || ""));
+  const pausaSeg = ehLista ? 180 : 3600;
   await env.MEMORIA.put("pausa:" + tel, "1", { expirationTtl: pausaSeg });
   await registrar(env, tel, "loja", texto);
   await estado(env, tel, { aguardando: 0, motivo: "", pausa_ate: Date.now() + pausaSeg * 1000 });
   await histDaLoja(env, tel, texto);
-  await env.MEMORIA.put("pausa:" + tel, "1", { expirationTtl: pausaSeg }); // humano respondeu: robo fica quieto 1h (lista de precos: 5 min)
+  await env.MEMORIA.put("pausa:" + tel, "1", { expirationTtl: pausaSeg }); // humano respondeu: robo fica quieto 1h (com preco: 3 min)
 }
 
 // "me manda o valor", "quanto ta": e pergunta, nao pedido
