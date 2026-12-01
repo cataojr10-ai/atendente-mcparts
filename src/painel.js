@@ -147,7 +147,12 @@ export async function painel(request, env, url, deps) {
   if (partes[1] !== "api") return new Response("ok");
   if (!env.PAINEL_SENHA) return json({ erro: "O painel ainda não tem senha. Crie o segredo PAINEL_SENHA no Cloudflare." }, 503);
   if (!env.DB) return json({ erro: "Banco de dados do painel não está ligado (binding DB)." }, 503);
-  if (!igual(request.headers.get("x-senha") || "", env.PAINEL_SENHA)) {
+  // O navegador manda a senha com encodeURIComponent (acentos e símbolos não quebram o cabeçalho); também aceita o formato antigo.
+  const enviada = request.headers.get("x-senha") || "";
+  let decodificada = enviada;
+  try { decodificada = decodeURIComponent(enviada); } catch (e) {}
+  const certa = String(env.PAINEL_SENHA).trim();
+  if (!igual(decodificada.trim(), certa) && !igual(enviada.trim(), certa)) {
     await new Promise((r) => setTimeout(r, 1000));
     return json({ erro: "Senha incorreta" }, 401);
   }
@@ -384,7 +389,7 @@ var atual = null, filtro = 'todas', conversas = [], agoraSrv = Date.now(), ultim
 function $(id) { return document.getElementById(id); }
 function el(tag, cls, txt) { var e = document.createElement(tag); if (cls) e.className = cls; if (txt !== undefined) e.textContent = txt; return e; }
 async function api(caminho, corpo) {
-  var r = await fetch('/painel/api/' + caminho, { method: corpo ? 'POST' : 'GET', headers: { 'x-senha': senha, 'content-type': 'application/json' }, body: corpo ? JSON.stringify(corpo) : undefined });
+  var r = await fetch('/painel/api/' + caminho, { method: corpo ? 'POST' : 'GET', headers: { 'x-senha': encodeURIComponent(senha), 'content-type': 'application/json' }, body: corpo ? JSON.stringify(corpo) : undefined });
   var j = await r.json().catch(function () { return {}; });
   if (r.status === 401) { sair(); throw new Error('Senha incorreta'); }
   if (!r.ok) throw new Error(j.erro || ('Erro ' + r.status));
@@ -455,7 +460,7 @@ async function entrar() {
   try { await carregarLista(); try { localStorage.setItem('painel_senha', senha); } catch (e) {} $('login').hidden = true; $('app').hidden = false; }
   catch (e) { $('erroLogin').textContent = e.message; }
 }
-$('entrar').onclick = function () { senha = $('senha').value; $('senha').value = ''; entrar(); };
+$('entrar').onclick = function () { senha = $('senha').value.trim(); $('senha').value = ''; entrar(); };
 $('senha').onkeydown = function (e) { if (e.key === 'Enter') $('entrar').onclick(); };
 $('bSair').onclick = sair;
 $('aTodas').onclick = function () { filtro = 'todas'; $('aTodas').className = 'sel'; $('aFila').className = ''; pintarLista(); };
@@ -515,7 +520,7 @@ $('trSalvar').onclick = function () { var c = { titulo: $('tTitulo').value, text
 $('bFalhas').onclick = async function () {
   try {
     var j = await api('falhas');
-    alert('Falhas da IA hoje: ' + j.total + (j.por_tipo.length ? ' (' + j.por_tipo.join(', ') + ')' : '') + '\n\n' + j.casos.slice(0, 10).map(function (c) { return c.hora + ' ' + c.tipo + ': ' + c.detalhe; }).join('\n'));
+    alert('Falhas da IA hoje: ' + j.total + (j.por_tipo.length ? ' (' + j.por_tipo.join(', ') + ')' : '') + '\\n\\n' + j.casos.slice(0, 10).map(function (c) { return c.hora + ' ' + c.tipo + ': ' + c.detalhe; }).join('\\n'));
   } catch (e) { alert(e.message); }
 };
 $('bTeste').onclick = function () { $('mTeste').hidden = false; $('msgTeste').focus(); };
