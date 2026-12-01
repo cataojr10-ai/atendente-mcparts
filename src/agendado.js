@@ -3,7 +3,7 @@
 // Cada recurso novo acrescenta UMA linha de import e UMA linha de tarefa nos marcadores abaixo
 // (separados de proposito, para os PRs de recursos diferentes nao darem conflito entre si).
 
-// [import:alerta]
+import { alertaSemResposta } from "./alerta.js";
 
 // [import:cobranca]
 
@@ -14,7 +14,7 @@ async function seguro(nome, fn) {
 }
 
 export async function rodarAgendado(env, f) {
-  // [tarefa:alerta]
+  await seguro("alerta", () => alertaSemResposta(env, f));
 
   // [tarefa:cobranca]
 

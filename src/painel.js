@@ -4,7 +4,7 @@
 import { resumoDoDia, resumoEmTexto } from "./resumo.js";
 import { relatorioSemEstoque } from "./semestoque.js";
 
-// [import:alerta]
+import { alertaTeste } from "./alerta.js";
 
 // [import:cobranca]
 
@@ -266,7 +266,7 @@ export async function painel(request, env, url, deps) {
       return json({ texto: r.texto, chamouHumano: !!r.chamouHumano, motivo: r.motivo || "" });
     }
     // Rotas de teste das tarefas agendadas (um marcador por recurso, separados para os PRs nao darem conflito)
-    // [rota:alerta]
+    if (rota === "alerta-teste") return json(await alertaTeste(env, deps.ferramentas(), url.searchParams)); // Recurso 1: mostra (ou manda, com enviar=1) o alerta de cliente sem resposta
 
     // [rota:cobranca]
 
