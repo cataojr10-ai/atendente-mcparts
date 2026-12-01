@@ -5,7 +5,7 @@
 
 import { alertaSemResposta } from "./alerta.js";
 
-// [import:cobranca]
+import { cobrancaOrcamento } from "./cobranca.js";
 
 // [import:estoque]
 
@@ -16,7 +16,7 @@ async function seguro(nome, fn) {
 export async function rodarAgendado(env, f) {
   await seguro("alerta", () => alertaSemResposta(env, f));
 
-  // [tarefa:cobranca]
+  await seguro("cobranca", () => cobrancaOrcamento(env, f));
 
   // [tarefa:estoque]
 }
