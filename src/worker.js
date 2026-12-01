@@ -20,6 +20,11 @@
 
 import { registrar, estado, lerRegras, roboLigado, bloqueado, painel } from "./painel.js";
 import { classificar, registrarBusca } from "./semestoque.js";
+import { rodarAgendado } from "./agendado.js";
+
+// [import:falhas]
+
+// [import:espera]
 
 const MODELO_PADRAO = "claude-haiku-5-5";
 const MAX_HISTORICO = 20;          // mensagens guardadas por cliente
@@ -1393,7 +1398,22 @@ function memoriaD1(db) {
   };
 }
 
+// Funcoes do robo que as tarefas agendadas (src/agendado.js) podem usar
+function ferramentasAgendadas() {
+  return {
+    foraDoHorarioLoja, diaFechado, proximaAbertura, dataSP, normalizar, SO_OK, SO_SAUDACAO,
+    enviar: (e, tel, txt) => (e.OMNI_SECRET ? enviarOmni : enviarZapi)(e, tel, txt),
+    registrar, estado, bloqueado, roboLigado, lerHistorico, salvarHistorico, estaPausado, buscarEstoqueBase,
+  };
+}
+
 export default {
+  // Cron Trigger (wrangler.toml): roda as tarefas agendadas. Cada tarefa tem a sua chave liga/desliga no D1 (tabela config).
+  async scheduled(event, env, ctx) {
+    { const e2 = Object.assign({}, env); e2.MEMORIA = memoriaD1(env.DB); env = e2; }
+    await carregarDiasFechados(env);
+    ctx.waitUntil(rodarAgendado(env, ferramentasAgendadas()));
+  },
   async fetch(request, env, ctx) {
     { const e2 = Object.assign({}, env); e2.MEMORIA = memoriaD1(env.DB); env = e2; } await carregarDiasFechados(env); const url = new URL(request.url);
     const [, canal, segredo] = url.pathname.split("/");
@@ -1406,6 +1426,7 @@ export default {
         despausar,
         testar: (e, msg) => responder(e, "teste", msg),
         regrasPadrao: instrucoes("{AGORA}"),
+        ferramentas: ferramentasAgendadas,
       });
     }
 
