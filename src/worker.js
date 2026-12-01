@@ -24,7 +24,7 @@ import { rodarAgendado } from "./agendado.js";
 
 // [import:falhas]
 
-// [import:espera]
+import { registrarEspera } from "./voltaestoque.js";
 
 const MODELO_PADRAO = "claude-haiku-5-5";
 const MAX_HISTORICO = 20;          // mensagens guardadas por cliente
@@ -244,6 +244,7 @@ async function buscarEstoque(busca, tipo, env) {
     try {
       const r = await classificar(b0, t0, env, { termosDoTipo, palavras, filtrarPorPalavras, consultarGC, montarItens, normalizar, singular });
       await registrarBusca(env, env.__tel, b0, t0, r);
+      await registrarEspera(env, env.__tel, b0, t0, env.__ctx, r.motivo); // Recurso 5: lista de espera para avisar quando voltar
     } catch (e) { console.log("erro: diagnostico sem estoque", e && e.message); }
   }
   return j;

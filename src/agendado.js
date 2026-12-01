@@ -7,7 +7,7 @@
 
 // [import:cobranca]
 
-// [import:estoque]
+import { avisoVoltaEstoque } from "./voltaestoque.js";
 
 async function seguro(nome, fn) {
   try { return await fn(); } catch (e) { console.log("erro agendado " + nome, e && e.message); }
@@ -18,7 +18,7 @@ export async function rodarAgendado(env, f) {
 
   // [tarefa:cobranca]
 
-  // [tarefa:estoque]
+  await seguro("estoque", () => avisoVoltaEstoque(env, f));
 }
 
 export { seguro };

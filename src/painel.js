@@ -8,7 +8,7 @@ import { relatorioSemEstoque } from "./semestoque.js";
 
 // [import:cobranca]
 
-// [import:estoque]
+import { voltaEstoqueTeste } from "./voltaestoque.js";
 
 // [import:falhas]
 
@@ -270,7 +270,7 @@ export async function painel(request, env, url, deps) {
 
     // [rota:cobranca]
 
-    // [rota:estoque]
+    if (rota === "volta-estoque-teste") return json(await voltaEstoqueTeste(env, deps.ferramentas(), url.searchParams)); // Recurso 5: lista de espera (?conferir=1 refaz as consultas, nao envia)
 
     return json({ erro: "Não encontrado" }, 404);
   } catch (e) {
