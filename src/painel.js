@@ -4,6 +4,14 @@
 import { resumoDoDia, resumoEmTexto } from "./resumo.js";
 import { relatorioSemEstoque } from "./semestoque.js";
 
+// [import:alerta]
+
+// [import:cobranca]
+
+// [import:estoque]
+
+// [import:falhas]
+
 let pronto = false;
 async function preparar(env) {
   if (pronto) return;
@@ -257,6 +265,13 @@ export async function painel(request, env, url, deps) {
       const r = await deps.testar(env, msg);
       return json({ texto: r.texto, chamouHumano: !!r.chamouHumano, motivo: r.motivo || "" });
     }
+    // Rotas de teste das tarefas agendadas (um marcador por recurso, separados para os PRs nao darem conflito)
+    // [rota:alerta]
+
+    // [rota:cobranca]
+
+    // [rota:estoque]
+
     return json({ erro: "Não encontrado" }, 404);
   } catch (e) {
     console.log("painel erro", e && e.message);
