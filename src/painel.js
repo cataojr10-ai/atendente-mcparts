@@ -8,7 +8,7 @@ import { alertaTeste } from "./alerta.js";
 
 import { cobrancaTeste } from "./cobranca.js";
 
-// [import:estoque]
+import { voltaEstoqueTeste } from "./voltaestoque.js";
 
 import { falhasDoDia, falhasHoje } from "./falhas.js";
 
@@ -271,7 +271,7 @@ export async function painel(request, env, url, deps) {
 
     if (rota === "cobranca-teste") return json(await cobrancaTeste(env, deps.ferramentas(), url.searchParams)); // Recurso 6: quem seria cobrado agora (nao envia)
 
-    // [rota:estoque]
+    if (rota === "volta-estoque-teste") return json(await voltaEstoqueTeste(env, deps.ferramentas(), url.searchParams)); // Recurso 5: lista de espera (?conferir=1 refaz as consultas, nao envia)
 
     return json({ erro: "Não encontrado" }, 404);
   } catch (e) {
