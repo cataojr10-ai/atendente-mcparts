@@ -6,7 +6,7 @@ import { relatorioSemEstoque } from "./semestoque.js";
 
 // [import:alerta]
 
-// [import:cobranca]
+import { cobrancaTeste } from "./cobranca.js";
 
 // [import:estoque]
 
@@ -268,7 +268,7 @@ export async function painel(request, env, url, deps) {
     // Rotas de teste das tarefas agendadas (um marcador por recurso, separados para os PRs nao darem conflito)
     // [rota:alerta]
 
-    // [rota:cobranca]
+    if (rota === "cobranca-teste") return json(await cobrancaTeste(env, deps.ferramentas(), url.searchParams)); // Recurso 6: quem seria cobrado agora (nao envia)
 
     // [rota:estoque]
 
