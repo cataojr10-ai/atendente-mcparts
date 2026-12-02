@@ -463,6 +463,13 @@ async function estaPausado(env, tel, texto) {
   const v = await env.MEMORIA.get("pausa:" + tel);
   if (v === null) return false;
   if (v === "pedido" && texto) { const n = normalizar(texto); if (PEDIDO.test(n) || FALA_DE_PECA.test(n) || /(^|[^A-Z])(NOTE|IPHONE|SAM|MOTO|REDMI|POCO|REALME|INFINIX|LG)([^A-Z]|$)|[A-Z]\d|\d[A-Z]/.test(n)) return false; }
+  // Pausa do proprio robo (🔴): se o cliente volta pedindo outra peca COM modelo antes da loja responder, o robo responde (02/12 Kingcell: "Pagamento separado" pausou 12h e 2 baterias ficaram sem resposta)
+  if (v === "humano" && texto) {
+    const n = normalizar(texto);
+    const modelo = n.split(/[^A-Z0-9]+/).some((w) => /[A-Z]/.test(w) && /\d/.test(w)) || /(^|[^A-Z])(IPHONE|NOTE|MOTO|REDMI|POCO|SAM|REALME|INFINIX)([^A-Z]|$)/.test(n);
+    if (FALA_DE_PECA.test(n) && modelo && !PARA_HUMANO.test(n) && !FALA_COMPROVANTE.test(n.replace(/[^A-Z0-9 ]/g, " ").replace(/\s+/g, " ")) && !/\[FOTO\]/.test(n)) return false;
+  }
+  console.log("pausado: robo calado", tel, v);
   return true;
 }
 async function pausar(env, tel, tipo) {
@@ -920,7 +927,7 @@ async function passarParaHumano(env, tel, textoCliente, enviar, respPronta) {
   await salvarHistorico(env, tel, hist);
   await enviar(env, tel, "🔴 " + resp);
   await registrar(env, tel, "robo", resp);
-  await pausar(env, tel);
+  await pausar(env, tel, "humano");
   await estado(env, tel, { aguardando: 1, motivo: textoCliente.slice(0, 120), pausa_ate: Date.now() + PAUSA_TTL * 1000 });
 }
 
@@ -965,6 +972,11 @@ async function mensagemDoCliente(env, tel, texto, enviar) {
   const soLetras = junto.replace(/\[(FIGURINHA|FOTO)\]/g, " ").replace(/[^A-Z ,!?.]/g, " ").replace(/\s+/g, " ").trim();
   if (((!soLetras && !/\d/.test(junto)) || SO_OK.test(soLetras)) && !/\[FOTO\]/.test(junto) && !/\d/.test(junto)) { await env.MEMORIA.delete("pend:" + tel); return; }
   // "manda o pix" / "me passa a chave": nao e pedido de peca
+  // "me envia foto da rosa": quem manda foto e a loja, nao e pedido de peca (02/12 Kingcell virou "Pedido anotado")
+  if (/(MANDA|MANDE|ENVIA|ENVIE|PASSA|PASSE|MOSTRA|MOSTRE)( [A-Z]+){0,3} (FOTO|FOTOS|IMAGEM|VIDEO)/.test(junto) && !/\[FOTO\]/.test(junto)) {
+    await env.MEMORIA.delete("pend:" + tel);
+    await passarParaHumano(env, tel, textoTodo, enviar); return;
+  }
   const juntoSemPix = junto.replace(/(MANDA|MANDE|ENVIA|ENVIE|PASSA|PASSE)( [A-Z]+){0,3} (PIX|CHAVE)/g, " ");
   let ehPedido = PEDIDO.test(juntoSemPix) && !PERGUNTA_VALOR.test(juntoSemPix);
   // "Manda tela" / "o Julinho chegou, o Ronaldo ta fechado": sem lista na conversa, "manda/fechado" nao e pedido de peca
@@ -1115,7 +1127,7 @@ async function mensagemDoCliente(env, tel, texto, enviar) {
   await enviar(env, tel, chamouHumano ? "🔴 " + resp2 : resp2);
   await registrar(env, tel, "robo", resp2);
   if (chamouHumano) {
-    await pausar(env, tel);
+    await pausar(env, tel, "humano");
     await estado(env, tel, { aguardando: 1, motivo, pausa_ate: Date.now() + PAUSA_TTL * 1000 });
     if (env.DONO_NUMERO) {
       await enviar(env, env.DONO_NUMERO, `🔔 Cliente ${tel} precisa de atendimento: ${motivo}`);
