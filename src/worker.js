@@ -53,6 +53,7 @@ CONSULTA DE ESTOQUE (REGRA PRINCIPAL)
 - Sempre que o cliente citar qualquer peça, produto, acessório, código ou modelo de celular (ex.: "A12", "tela note 13", "bateria bn46", "auricular iphone 11", "cola branca"), use a ferramenta consultar_estoque ANTES de responder. Nunca diga que não tem sem consultar.
 - Se o cliente mandar só o modelo do celular, entenda que ele quer a tela (tipo "tela").
 - Se o cliente pedir uma peça sem dizer o modelo (ex.: "lente da câmera", "bateria"), pergunte só "Qual o modelo do celular?". Quando ele responder o modelo, consulte a peça que ele pediu antes, não a tela.
+- "Doc", "dock" e "dok" são o conector de carga (tipo conector), nunca a tela: "doc s20 fe" = dock do S20 FE, mesmo que a pergunta anterior tenha sido tela.
 - "Flex dock", "flex da dock" e "flex do doc" também são o conector de carga (tipo conector), nunca o sensor flex.
 - Palavras como "normal", "comum", "simples" não fazem parte do cadastro: ignore-as na consulta (ex.: "tela oled normal iphone 12" = consulte "iphone 12"). Nunca diga que não temos sem consultar só pelo modelo.
 - "Flex de carga", "placa de carga", "plaquinha de carga" e "sub placa" são o conector de carga (tipo conector).
@@ -254,6 +255,10 @@ async function buscarEstoqueBase(busca, tipo, env) {
   if (!resto.length) {
     return { sem_peca: true, mensagem: "A busca não tem nome de peça nem modelo. Não diga que não temos: use o modelo e a peça da conversa, ou chame o atendente." };
   }
+  // Busca de uma palavra so, sem numero ("digníssimo", "iphone"): nao tem modelo; nao deixa a IA dizer "nao temos" (02/12 Amanda "Tampa digníssimo" depois de "13 pro max azul")
+  if (resto.length === 1 && !/\d/.test(resto[0]) && !["X", "XR", "XS", "SE", "EDGE", "ONE", "MAX", "PRO", "ZENFONE"].includes(resto[0])) {
+    return { sem_peca: true, mensagem: "A busca não tem um modelo de celular. Não diga que não temos: use o modelo que o cliente citou antes na conversa (ex.: a foto/mensagem anterior) e consulte de novo; se não houver, pergunte o modelo ou chame o atendente." };
+  }
   // "sem aro" / "com aro": busca so o modelo e filtra depois pelo S/ARO ou C/ARO do cadastro
   let filtroAro = "";
   const nb = normalizar(busca);
@@ -266,10 +271,15 @@ async function buscarEstoqueBase(busca, tipo, env) {
     const partes = ctx.split(/\n|,|;|\/| E (?=[A-Z])/).map((s) => s.trim()).filter(Boolean);
     if (partes.length > 1 && mods.length) { const sel = partes.filter((p) => mods.some((m) => p.split(/[^A-Z0-9]+/).includes(m))); // so estreita se as outras partes tem modelo proprio; "tela e bateria do iphone 14 plus" divide o mesmo modelo
       if (sel.length && partes.filter((p) => !sel.includes(p)).every((p) => /\d/.test(p))) ctx = sel.join(" \n "); } }
-  // "doc"/"dock"/"conector" de carga e o conector
-  if (/(^| )(DOC|DOCK|DOCS|CONECTOR)( |$)/.test(normalizar(busca))) {
+  // Cliente falou so "doc"/"dock" (sem tela/bateria na mesma mensagem): e o conector, mesmo que a IA tenha mandado tipo tela (02/12 Ponto Com "doc s20 fe" listou tela)
+  if (/(^| )(DOC|DOCS|DOK|DOCK)( |$)/.test(ctx) && !/(^| )(TELA|DISPLAY|FRONTAL|LCD|BATERIA|TAMPA|LENTE|CAMERA|AURICULAR)( |$)/.test(ctx) && (!tipo || /TELA|TODOS|DISPLAY|FRONTAL/.test(normalizar(tipo)))) {
     tipo = "conector";
-    const semPeca = normalizar(busca).replace(/(^| )(DOC|DOCK|DOCS|CONECTOR|DE|CARGA)(?= |$)/g, " ").replace(/\s+/g, " ").trim();
+    if (!/(^| )(DOC|DOCK|DOCS|DOK|CONECTOR)( |$)/.test(normalizar(busca))) busca = "DOCK " + normalizar(busca);
+  }
+  // "doc"/"dock"/"conector" de carga e o conector
+  if (/(^| )(DOC|DOCK|DOCS|DOK|CONECTOR)( |$)/.test(normalizar(busca))) {
+    tipo = "conector";
+    const semPeca = normalizar(busca).replace(/(^| )(DOC|DOCK|DOCS|DOK|CONECTOR|DE|CARGA)(?= |$)/g, " ").replace(/\s+/g, " ").trim();
     // "tem conector de carga?" sem modelo: pergunta o modelo em vez de dizer que nao tem
     if (!semPeca.split(" ").some((w) => w && !SEM_PECA.has(w) && !IGNORAR.has(w))) return { perguntar: true, mensagem: "O cliente não disse o modelo. Não diga que não temos: pergunte qual é o modelo do celular." };
     busca = semPeca;
@@ -463,6 +473,13 @@ async function estaPausado(env, tel, texto) {
   const v = await env.MEMORIA.get("pausa:" + tel);
   if (v === null) return false;
   if (v === "pedido" && texto) { const n = normalizar(texto); if (PEDIDO.test(n) || FALA_DE_PECA.test(n) || /(^|[^A-Z])(NOTE|IPHONE|SAM|MOTO|REDMI|POCO|REALME|INFINIX|LG)([^A-Z]|$)|[A-Z]\d|\d[A-Z]/.test(n)) return false; }
+  // Pausa do proprio robo (🔴): se o cliente volta pedindo outra peca COM modelo antes da loja responder, o robo responde (02/12 Kingcell: "Pagamento separado" pausou 12h e 2 baterias ficaram sem resposta)
+  if (v === "humano" && texto) {
+    const n = normalizar(texto);
+    const modelo = n.split(/[^A-Z0-9]+/).some((w) => /[A-Z]/.test(w) && /\d/.test(w)) || /(^|[^A-Z])(IPHONE|NOTE|MOTO|REDMI|POCO|SAM|REALME|INFINIX)([^A-Z]|$)/.test(n);
+    if (FALA_DE_PECA.test(n) && modelo && !PARA_HUMANO.test(n) && !FALA_COMPROVANTE.test(n.replace(/[^A-Z0-9 ]/g, " ").replace(/\s+/g, " ")) && !/\[FOTO\]/.test(n)) return false;
+  }
+  console.log("pausado: robo calado", tel, v);
   return true;
 }
 async function pausar(env, tel, tipo) {
@@ -608,8 +625,10 @@ function listaDaLoja(texto) {
   const out = [];
   for (const bruta of String(texto || "").split(/\r?\n/)) {
     const l = bruta.replace(/\t+/g, " ").replace(/\s+/g, " ").trim();
+    if (/^(N[º°o]\s*\d|Cliente:|Per[ií]odo:|Total)/i.test(l)) continue; // fechamento/nota da loja nao e lista de pecas (02/12 Rafacel virou "Nº 29921 - R$ 210")
     const m = l.match(/^(.*[A-Za-z].*?)\s*-?\s*(?:R\$\s*)?(\d{1,4}(?:\.\d{3})?,\d{2})$/);
     if (m && m[1].trim().length > 3) out.push("- " + m[1].replace(/[\s-]+$/, "").trim() + " - R$ " + m[2]);
+    else { const m2 = l.match(/^(.*[A-Za-z].*?)\s*-?\s*R\$\s*(\d{1,4})$/); if (m2 && m2[1].trim().length > 3) out.push("- " + m2[1].replace(/[\s-]+$/, "").trim() + " - R$ " + m2[2] + ",00"); } // preco sem centavos ("... - R$ 85"): 02/12 Pedro G5G
   }
   return out;
 }
@@ -642,7 +661,7 @@ async function mensagemDaLoja(env, tel, texto, enviar) {
   }
   // Mensagem da loja com preco (1+ itens): pausa curta (3 min), senao o robo
   // ficava mudo 1h quando o cliente respondia a lista pedindo uma peca (01/12 12h07, "Tampa 11 pro max")
-  const ehLista = listaDaLoja(texto).length >= 1 || /\d{2,4},\d{2}/.test(String(texto || ""));
+  const ehLista = listaDaLoja(texto).length >= 1 || /(\d{2,4},\d{2}|R\$ ?\d{2,4}\b)/.test(String(texto || ""));
   const pausaSeg = ehLista ? 180 : 3600;
   await env.MEMORIA.put("pausa:" + tel, "1", { expirationTtl: pausaSeg });
   await registrar(env, tel, "loja", texto);
@@ -920,7 +939,7 @@ async function passarParaHumano(env, tel, textoCliente, enviar, respPronta) {
   await salvarHistorico(env, tel, hist);
   await enviar(env, tel, "🔴 " + resp);
   await registrar(env, tel, "robo", resp);
-  await pausar(env, tel);
+  await pausar(env, tel, "humano");
   await estado(env, tel, { aguardando: 1, motivo: textoCliente.slice(0, 120), pausa_ate: Date.now() + PAUSA_TTL * 1000 });
 }
 
@@ -965,6 +984,11 @@ async function mensagemDoCliente(env, tel, texto, enviar) {
   const soLetras = junto.replace(/\[(FIGURINHA|FOTO)\]/g, " ").replace(/[^A-Z ,!?.]/g, " ").replace(/\s+/g, " ").trim();
   if (((!soLetras && !/\d/.test(junto)) || SO_OK.test(soLetras)) && !/\[FOTO\]/.test(junto) && !/\d/.test(junto)) { await env.MEMORIA.delete("pend:" + tel); return; }
   // "manda o pix" / "me passa a chave": nao e pedido de peca
+  // "me envia foto da rosa": quem manda foto e a loja, nao e pedido de peca (02/12 Kingcell virou "Pedido anotado")
+  if (/(MANDA|MANDE|ENVIA|ENVIE|PASSA|PASSE|MOSTRA|MOSTRE)( [A-Z]+){0,3} (FOTO|FOTOS|IMAGEM|VIDEO)/.test(junto) && !/\[FOTO\]/.test(junto)) {
+    await env.MEMORIA.delete("pend:" + tel);
+    await passarParaHumano(env, tel, textoTodo, enviar); return;
+  }
   const juntoSemPix = junto.replace(/(MANDA|MANDE|ENVIA|ENVIE|PASSA|PASSE)( [A-Z]+){0,3} (PIX|CHAVE)/g, " ");
   let ehPedido = PEDIDO.test(juntoSemPix) && !PERGUNTA_VALOR.test(juntoSemPix);
   // "Manda tela" / "o Julinho chegou, o Ronaldo ta fechado": sem lista na conversa, "manda/fechado" nao e pedido de peca
@@ -1017,6 +1041,11 @@ async function mensagemDoCliente(env, tel, texto, enviar) {
       await registrar(env, tel, "robo", resp);
       return;
     } }
+  // Tablet: o cadastro quase nao tem; a loja confere (02/12 "tela do tablet t510" respondeu "nao temos" e a loja tinha chegado)
+  if (/(^|[^A-Z])TABLETS?([^A-Z]|$)/.test(junto)) {
+    await env.MEMORIA.delete("pend:" + tel);
+    await passarParaHumano(env, tel, textoTodo, enviar); return;
+  }
   // Ferramentas (jogo de chaves, chave de fenda...): a loja nao vende como peca, o atendente decide
   if (!ehPedido && FERRAMENTA.test(junto)) {
     await env.MEMORIA.delete("pend:" + tel); await env.MEMORIA.delete("img:" + tel);
@@ -1115,7 +1144,7 @@ async function mensagemDoCliente(env, tel, texto, enviar) {
   await enviar(env, tel, chamouHumano ? "🔴 " + resp2 : resp2);
   await registrar(env, tel, "robo", resp2);
   if (chamouHumano) {
-    await pausar(env, tel);
+    await pausar(env, tel, "humano");
     await estado(env, tel, { aguardando: 1, motivo, pausa_ate: Date.now() + PAUSA_TTL * 1000 });
     if (env.DONO_NUMERO) {
       await enviar(env, env.DONO_NUMERO, `🔔 Cliente ${tel} precisa de atendimento: ${motivo}`);
