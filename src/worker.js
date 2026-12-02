@@ -1042,6 +1042,11 @@ async function mensagemDoCliente(env, tel, texto, enviar) {
   if (!ehPedido && junto.length <= 30 && !/\?/.test(junto) && /(^|[^A-Z0-9])\d{2,4}(,\d{2})?([^A-Z0-9]|$)/.test(junto) && !/[A-Z]\d|\d[A-Z]/.test(junto) && acharPedido(await lerHistorico(env, tel), textoTodo)) ehPedido = true;
   // foto sem pergunta de preco (reclamacao, comprovante, "nao sao nossas"): vai para o atendente
   const temImg = !!(await env.MEMORIA.get("img:" + tel));
+  // Foto + "tem essa bateria?" sem dizer o modelo: so o atendente sabe qual e a peca da foto (02/12 Yes.com virou "nao temos")
+  if (temImg && !ehPedido && /(^| )(ESSA|ESSE|ESSAS|ESSES|DESSA|DESSE|ESTA|ESTE|ESSA AI|ESSE AI)( |$)/.test(junto) && !junto.split(/[^A-Z0-9]+/).some((w) => /[A-Z]/.test(w) && /\d/.test(w)) && !/(^| )(IPHONE|SAMSUNG|MOTO|XIAOMI|REDMI|NOTE|POCO|REALME|INFINIX|LG)( |$)/.test(junto)) {
+    await env.MEMORIA.delete("pend:" + tel); await env.MEMORIA.delete("img:" + tel);
+    await passarParaHumano(env, tel, textoTodo, enviar); return;
+  }
   if (temImg && !ehPedido && !/(TEM|VALOR|QUANTO|PRECO|QTO|QNTO|DISPONIVEL|\?|QUAL|TELA|BATERIA|DOCK|DOC|CONECTOR|TAMPA|LENTE|CAMERA|FLEX|DISPLAY|FRONTAL|PECA)/.test(junto.replace(/\[FOTO\]/g, " "))) {
     await env.MEMORIA.delete("pend:" + tel); await env.MEMORIA.delete("img:" + tel);
     await passarParaHumano(env, tel, textoTodo, enviar, (await ehComprovante(env, tel, textoTodo.replace(/\[foto\]/gi, " "), "foto")) ? MSG_COMPROVANTE : null); return;
