@@ -341,6 +341,13 @@ async function buscarEstoqueBase(busca, tipo, env) {
       const b3 = fim >= 0 ? tk.slice(0, fim + 1).join(" ") : "";
       if (b3 && b3 !== normalizar(busca)) { const j3 = await consultaPonte(b3); if (j3.disponivel) j = j3; }
     }
+    // Bateria que a ponte nao devolve com o modelo curto ("iphone 11 pro" nao traz BATERIA IPHONE 11 PRO (MAX), 4 em estoque; 02/12 Igor):
+    // tenta com a palavra BATERIA na frente (a lista fica so de baterias) e com (MAX), como esta no cadastro
+    if (!j.disponivel && /BATERIA/.test(normalizar(tipo) + " " + ctx) && !/(^| )BATERIA( |$)/.test(normalizar(busca))) {
+      for (const alt of ["BATERIA " + normalizar(busca), normalizar(busca) + " (MAX)", "BATERIA " + normalizar(busca) + " (MAX)"]) {
+        try { const ja = await consultaPonte(alt); console.log("busca alternativa", JSON.stringify(alt), !!ja.disponivel); if (ja.disponivel) { j = ja; break; } } catch (e) {}
+      }
+    }
     // cadastro com modelo grudado: "NOTE 60" -> "NOTE60"
     if (!j.disponivel && /(^| )[A-Z]{2,6} \d+[A-Z]?( |$)/.test(normalizar(busca))) { const b6 = normalizar(busca).replace(/(^| )([A-Z]{2,6}) (\d+[A-Z]?)(?= |$)/g, "$1$2$3"); try { const j6 = await consultaPonte(b6); if (j6.disponivel) j = j6; } catch (e) {} }
     // cadastro sem a marca: "CAMERA TRASEIRA 12 PRO MAX" (sem IPHONE). So aceita item sem outra marca no nome
