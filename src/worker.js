@@ -53,6 +53,8 @@ CONSULTA DE ESTOQUE (REGRA PRINCIPAL)
 - Sempre que o cliente citar qualquer peça, produto, acessório, código ou modelo de celular (ex.: "A12", "tela note 13", "bateria bn46", "auricular iphone 11", "cola branca"), use a ferramenta consultar_estoque ANTES de responder. Nunca diga que não tem sem consultar.
 - Se o cliente mandar só o modelo do celular, entenda que ele quer a tela (tipo "tela").
 - Se o cliente pedir uma peça sem dizer o modelo (ex.: "lente da câmera", "bateria"), pergunte só "Qual o modelo do celular?". Quando ele responder o modelo, consulte a peça que ele pediu antes, não a tela.
+- Se o cliente diz "tela não" ou "não quero tela", ele NÃO quer tela: ignore e responda só o que ele quer (ex.: "Tela 11 pro / Tela não / Bateria 11 pro" = só a bateria do iPhone 11 Pro).
+- "(MAX)" entre parênteses no nome de uma bateria é a marca/qualidade, não o modelo Pro Max: "BATERIA IPHONE 11 PRO (MAX)" serve para quem pediu bateria do iPhone 11 Pro.
 - "Doc", "dock" e "dok" são o conector de carga (tipo conector), nunca a tela: "doc s20 fe" = dock do S20 FE, mesmo que a pergunta anterior tenha sido tela.
 - "Flex dock", "flex da dock" e "flex do doc" também são o conector de carga (tipo conector), nunca o sensor flex.
 - Palavras como "normal", "comum", "simples" não fazem parte do cadastro: ignore-as na consulta (ex.: "tela oled normal iphone 12" = consulte "iphone 12"). Nunca diga que não temos sem consultar só pelo modelo.
@@ -416,6 +418,17 @@ async function buscarEstoqueBase(busca, tipo, env) {
         if (f.length) j.opcoes = f;
         else { delete j.opcoes; j.disponivel = false; j.mensagem = "No momento não temos essa peça disponível."; }
       }
+    }
+    // "(MAX)" entre parenteses e a MARCA da bateria, nao o modelo Pro Max (02/12 Igor: "bateria 11 pro" -> "nao temos" mas tinha BATERIA IPHONE 11 PRO (MAX)):
+    // sem MAX no pedido, tira os "PRO MAX" de verdade e avisa a IA que o (MAX) e marca
+    if (Array.isArray(j.opcoes)) {
+      const semParen = (o) => normalizar(o).replace(/\([^)]*\)/g, " ");
+      const pedeMax = /(^| )MAX( |$)/.test(normalizar(busca));
+      if (!pedeMax && /(^| )\d+ PRO( |$)/.test(normalizar(busca))) {
+        const f = j.opcoes.filter((o) => !/(^| )PRO MAX( |$)/.test(semParen(o)));
+        if (f.length) j.opcoes = f;
+      }
+      if (j.opcoes.some((o) => /\(MAX\)/.test(normalizar(o)))) j.observacao = ((j.observacao || "") + " \"(MAX)\" entre parênteses no nome é a MARCA/qualidade da bateria, NÃO o modelo Pro Max: BATERIA IPHONE 11 PRO (MAX) é do iPhone 11 Pro. Mostre essas opções normalmente.").trim();
     }
     // Cor pedida na tampa ("tampa iPhone 15 branca"): so manda dessa cor; se nao tem, avisa
     if (Array.isArray(j.opcoes) && /TAMPA|TRASEIRA/.test(normalizar(tipo) + " " + nb)) {
@@ -966,7 +979,10 @@ async function mensagemDoCliente(env, tel, texto, enviar) {
   await new Promise((r) => setTimeout(r, ESPERA_MS));
   const aindaUltimo = async () => env.KVFALHOU || (await env.MEMORIA.get("ultimo:" + tel)) === marca;
   if (!(await aindaUltimo())) return; // chegou outra depois
-  const todas = ((await env.MEMORIA.get("pend:" + tel, "json")) || [texto]).slice(-10);
+  let todas = ((await env.MEMORIA.get("pend:" + tel, "json")) || [texto]).slice(-10);
+  // "Tela não" / "não quero tela": o cliente esta dizendo que NAO quer tela (02/12 Igor); tira da conversa para nao listar tela nem dizer "nao entendi"
+  { const neg = todas.filter((m) => /^\s*(N[AÃ]O,? ?)?(QUERO |PRECISO )?(DE )?(TELA|BATERIA|DOCK|TAMPA|FRONTAL|DISPLAY) N[AÃ]O( QUERO| PRECISO)?[ .!]*$|^\s*N[AÃ]O,? (QUERO|PRECISO)( DE)? (TELA|BATERIA|DOCK|TAMPA|FRONTAL|DISPLAY)[ .!]*$/i.test(normalizar(m)));
+    if (neg.length) { const resto = todas.filter((m) => !neg.includes(m)); if (!resto.length) { await env.MEMORIA.delete("pend:" + tel); return; } todas = resto; } }
   if (await estaPausado(env, tel, todas.join(" "))) return;
   const junto = normalizar(todas.join(" "));
   const textoTodo = todas.join("\n");
