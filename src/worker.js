@@ -53,6 +53,7 @@ CONSULTA DE ESTOQUE (REGRA PRINCIPAL)
 - Sempre que o cliente citar qualquer peça, produto, acessório, código ou modelo de celular (ex.: "A12", "tela note 13", "bateria bn46", "auricular iphone 11", "cola branca"), use a ferramenta consultar_estoque ANTES de responder. Nunca diga que não tem sem consultar.
 - Se o cliente mandar só o modelo do celular, entenda que ele quer a tela (tipo "tela").
 - Se o cliente pedir uma peça sem dizer o modelo (ex.: "lente da câmera", "bateria"), pergunte só "Qual o modelo do celular?". Quando ele responder o modelo, consulte a peça que ele pediu antes, não a tela.
+- "Doc", "dock" e "dok" são o conector de carga (tipo conector), nunca a tela: "doc s20 fe" = dock do S20 FE, mesmo que a pergunta anterior tenha sido tela.
 - "Flex dock", "flex da dock" e "flex do doc" também são o conector de carga (tipo conector), nunca o sensor flex.
 - Palavras como "normal", "comum", "simples" não fazem parte do cadastro: ignore-as na consulta (ex.: "tela oled normal iphone 12" = consulte "iphone 12"). Nunca diga que não temos sem consultar só pelo modelo.
 - "Flex de carga", "placa de carga", "plaquinha de carga" e "sub placa" são o conector de carga (tipo conector).
@@ -266,10 +267,15 @@ async function buscarEstoqueBase(busca, tipo, env) {
     const partes = ctx.split(/\n|,|;|\/| E (?=[A-Z])/).map((s) => s.trim()).filter(Boolean);
     if (partes.length > 1 && mods.length) { const sel = partes.filter((p) => mods.some((m) => p.split(/[^A-Z0-9]+/).includes(m))); // so estreita se as outras partes tem modelo proprio; "tela e bateria do iphone 14 plus" divide o mesmo modelo
       if (sel.length && partes.filter((p) => !sel.includes(p)).every((p) => /\d/.test(p))) ctx = sel.join(" \n "); } }
-  // "doc"/"dock"/"conector" de carga e o conector
-  if (/(^| )(DOC|DOCK|DOCS|CONECTOR)( |$)/.test(normalizar(busca))) {
+  // Cliente falou so "doc"/"dock" (sem tela/bateria na mesma mensagem): e o conector, mesmo que a IA tenha mandado tipo tela (02/12 Ponto Com "doc s20 fe" listou tela)
+  if (/(^| )(DOC|DOCS|DOK|DOCK)( |$)/.test(ctx) && !/(^| )(TELA|DISPLAY|FRONTAL|LCD|BATERIA|TAMPA|LENTE|CAMERA|AURICULAR)( |$)/.test(ctx) && (!tipo || /TELA|TODOS|DISPLAY|FRONTAL/.test(normalizar(tipo)))) {
     tipo = "conector";
-    const semPeca = normalizar(busca).replace(/(^| )(DOC|DOCK|DOCS|CONECTOR|DE|CARGA)(?= |$)/g, " ").replace(/\s+/g, " ").trim();
+    if (!/(^| )(DOC|DOCK|DOCS|DOK|CONECTOR)( |$)/.test(normalizar(busca))) busca = "DOCK " + normalizar(busca);
+  }
+  // "doc"/"dock"/"conector" de carga e o conector
+  if (/(^| )(DOC|DOCK|DOCS|DOK|CONECTOR)( |$)/.test(normalizar(busca))) {
+    tipo = "conector";
+    const semPeca = normalizar(busca).replace(/(^| )(DOC|DOCK|DOCS|DOK|CONECTOR|DE|CARGA)(?= |$)/g, " ").replace(/\s+/g, " ").trim();
     // "tem conector de carga?" sem modelo: pergunta o modelo em vez de dizer que nao tem
     if (!semPeca.split(" ").some((w) => w && !SEM_PECA.has(w) && !IGNORAR.has(w))) return { perguntar: true, mensagem: "O cliente não disse o modelo. Não diga que não temos: pergunte qual é o modelo do celular." };
     busca = semPeca;
@@ -615,6 +621,7 @@ function listaDaLoja(texto) {
   const out = [];
   for (const bruta of String(texto || "").split(/\r?\n/)) {
     const l = bruta.replace(/\t+/g, " ").replace(/\s+/g, " ").trim();
+    if (/^(N[º°o]\s*\d|Cliente:|Per[ií]odo:|Total)/i.test(l)) continue; // fechamento/nota da loja nao e lista de pecas (02/12 Rafacel virou "Nº 29921 - R$ 210")
     const m = l.match(/^(.*[A-Za-z].*?)\s*-?\s*(?:R\$\s*)?(\d{1,4}(?:\.\d{3})?,\d{2})$/);
     if (m && m[1].trim().length > 3) out.push("- " + m[1].replace(/[\s-]+$/, "").trim() + " - R$ " + m[2]);
   }
