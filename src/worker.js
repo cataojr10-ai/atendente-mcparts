@@ -255,6 +255,10 @@ async function buscarEstoqueBase(busca, tipo, env) {
   if (!resto.length) {
     return { sem_peca: true, mensagem: "A busca não tem nome de peça nem modelo. Não diga que não temos: use o modelo e a peça da conversa, ou chame o atendente." };
   }
+  // Busca de uma palavra so, sem numero ("digníssimo", "iphone"): nao tem modelo; nao deixa a IA dizer "nao temos" (02/12 Amanda "Tampa digníssimo" depois de "13 pro max azul")
+  if (resto.length === 1 && !/\d/.test(resto[0]) && !["X", "XR", "XS", "SE", "EDGE", "ONE", "MAX", "PRO", "ZENFONE"].includes(resto[0])) {
+    return { sem_peca: true, mensagem: "A busca não tem um modelo de celular. Não diga que não temos: use o modelo que o cliente citou antes na conversa (ex.: a foto/mensagem anterior) e consulte de novo; se não houver, pergunte o modelo ou chame o atendente." };
+  }
   // "sem aro" / "com aro": busca so o modelo e filtra depois pelo S/ARO ou C/ARO do cadastro
   let filtroAro = "";
   const nb = normalizar(busca);
@@ -624,6 +628,7 @@ function listaDaLoja(texto) {
     if (/^(N[º°o]\s*\d|Cliente:|Per[ií]odo:|Total)/i.test(l)) continue; // fechamento/nota da loja nao e lista de pecas (02/12 Rafacel virou "Nº 29921 - R$ 210")
     const m = l.match(/^(.*[A-Za-z].*?)\s*-?\s*(?:R\$\s*)?(\d{1,4}(?:\.\d{3})?,\d{2})$/);
     if (m && m[1].trim().length > 3) out.push("- " + m[1].replace(/[\s-]+$/, "").trim() + " - R$ " + m[2]);
+    else { const m2 = l.match(/^(.*[A-Za-z].*?)\s*-?\s*R\$\s*(\d{1,4})$/); if (m2 && m2[1].trim().length > 3) out.push("- " + m2[1].replace(/[\s-]+$/, "").trim() + " - R$ " + m2[2] + ",00"); } // preco sem centavos ("... - R$ 85"): 02/12 Pedro G5G
   }
   return out;
 }
@@ -656,7 +661,7 @@ async function mensagemDaLoja(env, tel, texto, enviar) {
   }
   // Mensagem da loja com preco (1+ itens): pausa curta (3 min), senao o robo
   // ficava mudo 1h quando o cliente respondia a lista pedindo uma peca (01/12 12h07, "Tampa 11 pro max")
-  const ehLista = listaDaLoja(texto).length >= 1 || /\d{2,4},\d{2}/.test(String(texto || ""));
+  const ehLista = listaDaLoja(texto).length >= 1 || /(\d{2,4},\d{2}|R\$ ?\d{2,4}\b)/.test(String(texto || ""));
   const pausaSeg = ehLista ? 180 : 3600;
   await env.MEMORIA.put("pausa:" + tel, "1", { expirationTtl: pausaSeg });
   await registrar(env, tel, "loja", texto);
@@ -1036,6 +1041,11 @@ async function mensagemDoCliente(env, tel, texto, enviar) {
       await registrar(env, tel, "robo", resp);
       return;
     } }
+  // Tablet: o cadastro quase nao tem; a loja confere (02/12 "tela do tablet t510" respondeu "nao temos" e a loja tinha chegado)
+  if (/(^|[^A-Z])TABLETS?([^A-Z]|$)/.test(junto)) {
+    await env.MEMORIA.delete("pend:" + tel);
+    await passarParaHumano(env, tel, textoTodo, enviar); return;
+  }
   // Ferramentas (jogo de chaves, chave de fenda...): a loja nao vende como peca, o atendente decide
   if (!ehPedido && FERRAMENTA.test(junto)) {
     await env.MEMORIA.delete("pend:" + tel); await env.MEMORIA.delete("img:" + tel);
