@@ -748,6 +748,16 @@ function modelosComMarca(t) {
 function linhaTemModelo(linha, mm) {
   return new RegExp("(^|[^A-Z0-9])" + mm[0] + " " + mm[1] + "([^0-9]|$)").test(normalizar(linha));
 }
+// Cliente disse a marca + nome do modelo ("moto one hyper", "samsung galaxy j7") e a linha da lista e de OUTRO modelo: nao e escolha da lista
+// (02/12 Global Cell: "Separa moto one hyper" virou "Pedido anotado: INFINIX HOT 11s" por causa da lista da loja)
+const PAL_NAO_MODELO = new Set(["SEPARA", "SEPARAR", "PRA", "PARA", "MIM", "POR", "FAVOR", "PFV", "PF", "TELA", "FRONTAL", "DISPLAY", "COM", "SEM", "ARO", "UM", "UMA", "DE", "DA", "DO", "E", "A", "O", "LA", "AI", "QUERO", "MANDA", "TRAZ", "TRAZER", "ESSA", "ESSE", "VIVID", "PREMIUM", "INCELL", "OLED", "CHINA", "ORI", "JK", "ORIGINAL", "S/ARO", "C/ARO", "OBRIGADO"]);
+function marcaBate(t, linha) {
+  const nl = normalizar(linha);
+  for (const m of normalizar(t).matchAll(/(^| )(MOTO|MOTOROLA|SAM|SAMSUNG|GALAXY|XIAOMI|REDMI|NOTE|POCO|REALME|INFINIX|ASUS|LG|IPHONE|ZENFONE)((?: [A-Z0-9+\/]+){1,3})/g)) {
+    for (const w of m[3].trim().split(" ")) { if (PAL_NAO_MODELO.has(w)) break; if (!nl.includes(w)) return false; }
+  }
+  return true;
+}
 // erro de digitacao comum: "incel" = INCELL
 function normEscolha(texto) { return normalizar(texto).replace(/[()]/g, " ").replace(/\s+/g, " ").trim().replace(/(^| )INCEL(?= |$)/g, "$1INCELL"); } // "(COM ARO)" entre parenteses tambem vale
 function acharPedido(hist, texto) {
@@ -772,6 +782,7 @@ function acharPedido(hist, texto) {
   // pediu outro modelo (ex.: "manda tela do m12") que nao esta na linha: deixa para o Claude
   const modelos = t.split(/[^A-Z0-9]+/).filter((w) => /[A-Z]/.test(w) && /\d/.test(w));
   const mc = modelosComMarca(t);
+  if (cand.length === 1 && !marcaBate(t, cand[0])) return null;
   if (cand.length === 1 && modelos.every((w) => N(cand[0]).includes(w)) && mc.every((m) => linhaTemModelo(cand[0], m)) && pecasBatem(texto, cand)) return cand[0].slice(2);
   return null;
 }
@@ -794,6 +805,8 @@ function candidatosPedido(hist, texto) {
   if (modelos.length && !cand.some((l) => modelos.every((w) => normalizar(l).includes(w)))) return [];
   const mc = modelosComMarca(t);
   if (mc.length && !cand.some((l) => mc.every((m) => linhaTemModelo(l, m)))) return [];
+  if (!cand.some((l) => marcaBate(t, l))) return [];
+  cand = cand.filter((l) => marcaBate(t, l));
   for (const [k, v] of [["SEM ARO", "S/ARO"], ["COM ARO", "C/ARO"], ["VIVID", "VIVID"], ["INCELL", "INCELL"], ["OLED", "OLED"], ["CHINA", "CHINA"], ["ORI", "ORI CHINA"], ["JK", "JK"]]) {
     if (!new RegExp("(^| )" + k + "( |$)").test(t)) continue;
     const f = cand.filter((l) => normalizar(l).includes(v)); if (f.length) cand = f;
