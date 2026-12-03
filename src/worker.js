@@ -238,7 +238,7 @@ function montarItens(produtos, termosTipo) {
   itens.sort((a, b) => a.preco - b.preco);
   return itens;
 }
-const SEM_PECA = new Set(["BOM", "DIA", "BOA", "TARDE", "NOITE", "OI", "OLA", "OPA", "TUDO", "BEM", "CUSTA", "DISPONIVEL", "PQ", "AKI", "QUAL", "QUAIS", "ESSAS", "ESSES", "DESSA", "DESSE", "OK", "TEM", "MANDA", "MANDAR", "RAPIDO", "SIM", "NAO", "CADE", "ESSA", "ESSE", "AI", "AQUI", "PODE", "QUERO", "VALOR", "PRECO", "QUANTO", "TA", "E", "A", "COM", "SEM", "ARO", "JA", "SAIU", "MINHA", "MEU", "FAVOR", "POR", "VC", "VOCE", "VCS", "OBRIGADO", "VLW", "BLZ", "BELEZA", "QTO", "QNTO", "QUANTOS", "VALORES", "PRECOS", "AMIGO", "AMIGA", "AMG", "MANO", "IRMAO", "PATRAO", "CHEFE", "PFV", "PF", "PFVR", "FAZENDO", "ME", "MIM", "TO", "TAH", "ESTA", "VLR", "CONSEGUE", "TERIA", "OBG", "URGENTE", "HOJE", "AGORA", "AINDA", "TB", "TAMBEM", "QUE", "Q", "NO", "NA", "EM", "AE", "KK", "KKK", "KKKK", "KKKKK"]);
+const SEM_PECA = new Set(["BOM", "DIA", "BOA", "TARDE", "NOITE", "OI", "OLA", "OPA", "TUDO", "BEM", "CUSTA", "DISPONIVEL", "PQ", "AKI", "QUAL", "QUAIS", "ESSAS", "ESSES", "DESSA", "DESSE", "OK", "TEM", "MANDA", "MANDAR", "RAPIDO", "SIM", "NAO", "CADE", "ESSA", "ESSE", "AI", "AQUI", "PODE", "QUERO", "VALOR", "PRECO", "QUANTO", "TA", "E", "A", "COM", "SEM", "ARO", "JA", "SAIU", "MINHA", "MEU", "FAVOR", "POR", "VC", "VOCE", "VCS", "OBRIGADO", "VLW", "BLZ", "BELEZA", "QTO", "QNTO", "QUANTOS", "VALORES", "PRECOS", "AMIGO", "AMIGA", "AMG", "MANO", "IRMAO", "PATRAO", "CHEFE", "PFV", "PF", "PFVR", "FAZENDO", "ME", "MIM", "TO", "TAH", "ESTA", "VLR", "CONSEGUE", "TERIA", "OBG", "URGENTE", "HOJE", "AGORA", "AINDA", "TB", "TAMBEM", "QUE", "Q", "NO", "NA", "EM", "AE", "KK", "KKK", "KKKK", "KKKKK", "TBM", "TMB", "TRAZENDO", "TRAGA", "LEVAR"]); // TBM/TRAZENDO: "Trazendo conector tbm" virou busca "TBM" e deu "nao temos" (03/12 Lopezzk)
 // Consulta o estoque e, se nao achou nada, registra se a peca nao tem cadastro ou esta zerada (nao muda a resposta ao cliente)
 async function buscarEstoque(busca, tipo, env) {
   const b0 = busca, t0 = tipo;
@@ -261,6 +261,8 @@ async function buscarEstoqueBase(busca, tipo, env) {
   if (resto.length === 1 && !/\d/.test(resto[0]) && !["X", "XR", "XS", "SE", "EDGE", "ONE", "MAX", "PRO", "ZENFONE"].includes(resto[0])) {
     return { sem_peca: true, mensagem: "A busca não tem um modelo de celular. Não diga que não temos: use o modelo que o cliente citou antes na conversa (ex.: a foto/mensagem anterior) e consulte de novo; se não houver, pergunte o modelo ou chame o atendente." };
   }
+  // erro de digitacao: "Temyela j5" = "Tem tela j5" (03/12)
+  busca = String(busca).replace(/(^|\s)TEM ?[YT]?ELA(?=\s|$)/gi, "$1tela");
   // "sem aro" / "com aro": busca so o modelo e filtra depois pelo S/ARO ou C/ARO do cadastro
   let filtroAro = "";
   const nb = normalizar(busca);
@@ -787,6 +789,11 @@ function acharPedido(hist, texto) {
   if (!linhas.length) return null;
   const t = normEscolha(texto);
   const N = (l) => normalizar(l);
+  // Cliente colou o nome inteiro de UMA linha da lista (03/12 Kingcell colou "TAMPA IPHONE 16 PRO MAX NATURAL (COMPLETA)(COM LENTE) - R$ 90,00"
+  // e o robo listou as 4 opcoes; a loja mandou a DOURADA): essa e a escolha
+  { const exatas = linhas.filter((l) => { const nome = normEscolha(l.slice(2).replace(/ - R\$ [\d.,]+$/, "")); return nome.length >= 12 && t.includes(nome); });
+    if (exatas.length === 1) return exatas[0].slice(2);
+    if (exatas.length > 1) { const mx = Math.max(...exatas.map((l) => l.length)); const m2 = exatas.filter((l) => l.length === mx); if (m2.length === 1) return m2[0].slice(2); } }
   let cand = linhas;
   const precos = [...t.matchAll(/(^|[^A-Z0-9])(\d{2,4})(,\d{2})?(?=[^A-Z0-9]|$)/g)].map((m) => m[2]);
   let achouPreco = false;
@@ -1028,6 +1035,13 @@ async function mensagemDoCliente(env, tel, texto, enviar) {
     await enviar(env, tel, oi);
     await registrar(env, tel, "robo", oi);
     return;
+  }
+  // Propaganda de fornecedor ("CHEGARAM NOVIDADES ... no seu estoque", 03/12 Dani): nao e cliente pedindo peca; nao responde
+  if (/CHEGARAM (AS )?NOVIDADES|NAO DEIXE FALTAR (NOVIDADE|NO SEU)/.test(junto)) { await env.MEMORIA.delete("pend:" + tel); return; }
+  // Fone de ouvido / Airdots: nao e peca de celular; atendente responde (03/12 Edson pediu "fone Airdots" e o robo pediu o modelo do celular)
+  if (/(^|[^A-Z])(FONE|FONES|AIRDOTS|AIRPODS|HEADSET|CAIXINHA DE SOM|CAIXA DE SOM)([^A-Z]|$)/.test(junto) && !/(^|[^A-Z])(TELA|BATERIA|DOCK|TAMPA|FRONTAL|AURICULAR)([^A-Z]|$)/.test(junto)) {
+    await env.MEMORIA.delete("pend:" + tel);
+    await passarParaHumano(env, tel, textoTodo, enviar); return;
   }
   const soLetras = junto.replace(/\[(FIGURINHA|FOTO)\]/g, " ").replace(/[^A-Z ,!?.]/g, " ").replace(/\s+/g, " ").trim();
   if (((!soLetras && !/\d/.test(junto)) || SO_OK.test(soLetras)) && !/\[FOTO\]/.test(junto) && !/\d/.test(junto)) { await env.MEMORIA.delete("pend:" + tel); return; }
