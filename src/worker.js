@@ -1025,6 +1025,11 @@ async function mensagemDoCliente(env, tel, texto, enviar) {
     await env.MEMORIA.delete("pend:" + tel);
     await passarParaHumano(env, tel, textoTodo, enviar); return;
   }
+  // Aviso de chegada / recado ("daqui uns 40 minutos, pode ser?", audio do Jeferson 03/12): conversa com a loja, nao e pedido nem pergunta de peca
+  if (/(^|[^A-Z])(MINUTOS?|MEIA HORA|DAQUI (A )?(UNS|UM|UMA|POUCO)|TO (AQUI )?(CHEGANDO|INDO|A CAMINHO)|ESTOU (CHEGANDO|INDO|A CAMINHO)|CHEGO (AI|LA)|VOU PASSAR (AI|AQUI))([^A-Z]|$)/.test(junto) && !FALA_DE_PECA.test(junto)) {
+    await env.MEMORIA.delete("pend:" + tel);
+    await passarParaHumano(env, tel, textoTodo, enviar); return;
+  }
   const juntoSemPix = junto.replace(/(MANDA|MANDE|ENVIA|ENVIE|PASSA|PASSE)( [A-Z]+){0,3} (PIX|CHAVE)/g, " ");
   let ehPedido = PEDIDO.test(juntoSemPix) && !PERGUNTA_VALOR.test(juntoSemPix);
   // "Manda tela" / "o Julinho chegou, o Ronaldo ta fechado": sem lista na conversa, "manda/fechado" nao e pedido de peca
