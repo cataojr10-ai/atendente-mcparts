@@ -310,6 +310,8 @@ async function buscarEstoqueBase(busca, tipo, env) {
   busca = normalizar(busca).replace(/(^| )(MI|NOTE|POCO|REDMI)(\d+)(SE|LITE)?(?= |$)/g, (m, e, k, n, v) => e + k + " " + n + (v ? " " + v : "")); // "MI9SE" -> "MI 9 SE"
   busca = normalizar(busca).replace(/(^| )([45]) G(?= |$)/g, "$1$2G").replace(/([A-Z]\d+)(ULTRA|PLUS|PRO|MAX|LITE|FE|PLAY|POWER|NEO)(?= |$)/g, "$1 $2");
   { const limpa = normalizar(busca).replace(/(^| )REDMI NOTE(?= )/g, " NOTE").split(" ").filter((w) => w && !SEM_PECA.has(w)).join(" "); if (limpa) busca = limpa; }
+  // Moto G/E com o numero separado: o cadastro e grudado ("MOTO G5G PLUS", "MOTO G22"); "moto g 5g plus" nao achava (03/12 Walisson)
+  busca = normalizar(busca).replace(/(^| )([GE]) (\d{1,3}[A-Z]?)(?= |$)/g, "$1$2$3");
   if (env.PONTE && env.PONTE_CHAVE) {
     const consultaPonte = async (b) => {
       const u = "https://ponte/?chave=" + encodeURIComponent(env.PONTE_CHAVE) +
@@ -331,6 +333,16 @@ async function buscarEstoqueBase(busca, tipo, env) {
     if (!j.disponivel && /(^| )(4G|5G)( |$)/.test(busca)) {
       const b2 = busca.replace(/(^| )(4G|5G)(?= |$)/g, " ").replace(/\s+/g, " ").trim();
       if (b2 && /\d/.test(b2)) { const j2 = await consultaPonte(b2); if (j2.disponivel) j = j2; }
+    }
+    // o cadastro Xiaomi nem sempre tem "REDMI" no nome ("XIAOMI 14C/POCO C75"): "tela redmi 14c" nao achava (03/12 M.tulio)
+    if (!j.disponivel && /(^| )REDMI( |$)/.test(normalizar(busca))) {
+      const bR = normalizar(busca).replace(/(^| )REDMI(?= |$)/g, " ").replace(/\s+/g, " ").trim();
+      if (bR && /\d/.test(bR)) { try { const jR = await consultaPonte(bR); if (jR.disponivel) j = jR; } catch (e) {} }
+    }
+    // codigo de bateria Samsung com B na frente ("BG530" = EB-BG530; no cadastro "G530"): 03/12 Ponto Do Cartao
+    if (!j.disponivel && /(^| )B(G\d{3,4}[A-Z]?)( |$)/.test(normalizar(busca))) {
+      const bB = normalizar(busca).replace(/(^| )B(G\d{3,4}[A-Z]?)(?= |$)/g, "$1$2");
+      try { const jB = await consultaPonte(bB); if (jB.disponivel) j = jB; } catch (e) {}
     }
     // ainda nada: corta o que vem depois do modelo ("IPHONE 13 TA QTO AMIGO" -> "IPHONE 13")
     if (!j.disponivel) {
@@ -379,7 +391,7 @@ async function buscarEstoqueBase(busca, tipo, env) {
     // cliente mandou o codigo da bateria (ND40, BN5P, MB50): so serve bateria com esse codigo
     if (normalizar(tipo) === "BATERIA" || /(^| )BATERIA( |$)/.test(ctx)) {
       const tb0 = normalizar(busca).split(" ");
-      const codigos = ctx.split(/[^A-Z0-9]+/).filter((x) => /^[A-Z]{2}[A-Z0-9]{2,4}$/.test(x) && /\d/.test(x) && !tb0.includes(x));
+      const codigos = ctx.split(/[^A-Z0-9]+/).filter((x) => /^[A-Z]{2}[A-Z0-9]{2,4}$/.test(x) && /\d/.test(x) && !tb0.includes(x) && !(x[0] === "B" && tb0.includes(x.slice(1))));
       if (codigos.length) {
         const comCod = (jj) => (jj.opcoes || []).filter((o) => codigos.some((c) => normalizar(o).includes(c)));
         let f = j.disponivel ? comCod(j) : [];
