@@ -984,13 +984,19 @@ async function ehComprovante(env, tel, texto, anexo) {
   } catch (e) { return false; }
 }
 
+// So a bolinha: quando o robo chama o atendente, nao manda "Ok" escrito (05/12, usuario pediu). Tira "Ok" solto no fim.
+function bolinha(resp) {
+  const r = String(resp || "").replace(/(^|\n)[ \t]*Ok[.!]?[ \t]*$/i, "").trim();
+  return r ? "🔴 " + r : "🔴";
+}
+
 async function passarParaHumano(env, tel, textoCliente, enviar, respPronta) {
   const resp = respPronta || (foraDoHorarioLoja() ? "Recebemos sua mensagem! Assim que abrirmos, já te respondemos 😊" : "Ok");
   const hist = await lerHistorico(env, tel);
   hist.push({ role: "user", content: textoCliente }, { role: "assistant", content: resp });
   await salvarHistorico(env, tel, hist);
-  await enviar(env, tel, "🔴 " + resp);
-  await registrar(env, tel, "robo", resp);
+  await enviar(env, tel, bolinha(resp));
+  await registrar(env, tel, "robo", bolinha(resp).replace(/^🔴\s*/, "") || "🔴");
   await pausar(env, tel, "humano");
   await estado(env, tel, { aguardando: 1, motivo: textoCliente.slice(0, 120), pausa_ate: Date.now() + PAUSA_TTL * 1000 });
 }
@@ -1185,7 +1191,7 @@ async function mensagemDoCliente(env, tel, texto, enviar) {
     await passarParaHumano(env, tel, textoTodo, enviar);
     return;
   }
-  const { texto: resposta, chamouHumano, motivo } = rr;
+  let { texto: resposta, chamouHumano, motivo } = rr;
   // o cliente mandou outra mensagem enquanto o robo pensava: nao manda esta, a proxima responde tudo junto
   if (!(await aindaUltimo())) { await salvarHistorico(env, tel, histAntes); return; }
   await env.MEMORIA.delete("pend:" + tel);
@@ -1208,13 +1214,15 @@ async function mensagemDoCliente(env, tel, texto, enviar) {
   { const ultR = [...histAntes].reverse().find((m) => m.role === "assistant" && typeof m.content === "string" && !m.loja); // msg da loja nao conta como "resposta repetida" (01/12 Lopezzk TELA A32)
     const ultAssist = [...histAntes].reverse().find((m) => m.role === "assistant" && typeof m.content === "string");
     if (!chamouHumano && ultR && ultAssist === ultR && normalizar(ultR.content) === normalizar(resp2) && /R\$ \d/.test(resp2)) {
-      await enviar(env, tel, "🔴 Ok"); await registrar(env, tel, "robo", "Ok");
-      const hh = await lerHistorico(env, tel); if (hh.length) { hh[hh.length - 1] = { role: "assistant", content: "Ok" }; await salvarHistorico(env, tel, hh); }
+      await enviar(env, tel, "🔴"); await registrar(env, tel, "robo", "🔴");
+      const hh = await lerHistorico(env, tel); if (hh.length) { hh[hh.length - 1] = { role: "assistant", content: "🔴" }; await salvarHistorico(env, tel, hh); }
       await pausar(env, tel); await estado(env, tel, { aguardando: 1, motivo: "Repetiu a pergunta: " + textoTodo.slice(0, 100), pausa_ate: Date.now() + PAUSA_TTL * 1000 });
       return;
     } }
-  await enviar(env, tel, chamouHumano ? "🔴 " + resp2 : resp2);
-  await registrar(env, tel, "robo", resp2);
+  // resposta so "Ok" sem ter chamado o atendente: trata como chamada (so a bolinha)
+  if (!chamouHumano && /^Ok[.!]?$/i.test(resp2.trim())) { chamouHumano = true; motivo = motivo || textoTodo.slice(0, 120); }
+  await enviar(env, tel, chamouHumano ? bolinha(resp2) : resp2);
+  await registrar(env, tel, "robo", chamouHumano ? (bolinha(resp2).replace(/^🔴\s*/, "") || "🔴") : resp2);
   if (chamouHumano) {
     await pausar(env, tel, "humano");
     await estado(env, tel, { aguardando: 1, motivo, pausa_ate: Date.now() + PAUSA_TTL * 1000 });
