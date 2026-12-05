@@ -848,6 +848,7 @@ async function anotarPedido(env, tel, textoCliente, enviar) {
   const fora = foraDoHorarioLoja();
   const fim = fora ? "\n\nAssim que abrirmos, um atendente confirma e já separa 😊" : "";
   let resposta = "";
+  let pedidoGenerico = false; // anotou o texto do cliente sem achar a peca na lista (05/12 "tela g53 sem aro": so existe c/aro)
   const achou = acharPedido(await lerHistorico(env, tel), textoCliente);
   // Numero solto que nao e preco da lista nem modelo de iPhone ("bateria 98", audio mal entendido de "note 8"):
   // nao assume a ultima lista (era outro modelo). Anota e passa para o atendente conferir.
@@ -881,13 +882,16 @@ async function anotarPedido(env, tel, textoCliente, enviar) {
     const linhas = tx.split("\n").map((l) => l.trim()).filter((l) => /R\$ \d/.test(l));
     if (/pedido anotado/i.test(tx)) resposta = arrumarPedido(tx.split("\n").map((l) => l.trim()).filter((l) => /pedido anotado|R\$ \d/i.test(l)).join("\n"));
     else if (linhas.length) resposta = "Pedido anotado! Um atendente já confirma qual delas:\n" + linhas.join("\n");
-    else { const cs = candidatosPedido(await lerHistorico(env, tel), textoCliente); resposta = cs.length ? "Pedido anotado! Um atendente já confirma qual delas:\n" + cs.join("\n") : /n[ãa]o temos/i.test(tx) ? tx : "Pedido anotado! Um atendente já confirma 😊"; }
+    else { const cs = candidatosPedido(await lerHistorico(env, tel), textoCliente); resposta = cs.length ? "Pedido anotado! Um atendente já confirma qual delas:\n" + cs.join("\n") : /n[ãa]o temos/i.test(tx) ? tx : (pedidoGenerico = true, "Pedido anotado: *" + String(textoCliente).replace(/\s*\n+\s*/g, " / ").slice(0, 100) + "*\nUm atendente já confirma 😊"); }
     if (fora && !/abrirmos/i.test(resposta)) resposta += fim;
   }
   // Pediu varias pecas ("as telas e a bateria") e so uma foi anotada: avisa que o atendente confirma o resto
   { const nt = normalizar(textoCliente), nr = normalizar(resposta);
     const rot = [[/TAMPA/, "Tampa"], [/BATERIA/, "Bateria"], [/DOCK/, "Dock de carga"], [/FRONTAL/, "Tela"], [/PELICULA/, "Película"], [/LENTE/, "Lente"], [/CAMERA/, "Câmera"], [/AURICULAR/, "Auricular"]];
-    const falta = PECAS_TXT.filter(([re, alvo]) => re.test(nt) && !alvo.test(nr)).map(([, alvo]) => (rot.find(([k]) => k.source === alvo.source.split("|")[0]) || [0, null])[1]).filter(Boolean);
+    // peca citada junto de devolver/receber/desistiu nao e pedido (05/12 Diego: "ja vem receber a bateria" virou "Tambem anotei Bateria")
+    const linhasCli = String(textoCliente).split(/\n+/).map(normalizar);
+    const devolv = (re) => linhasCli.filter((l) => re.test(l)).length > 0 && linhasCli.filter((l) => re.test(l)).every((l) => /(RECEBER|RECEBE|DEVOLV|DEVOLU|DESIST|CANCEL|TROCAR|TROCA |CHEGOU|VEIO)/.test(l));
+    const falta = pedidoGenerico ? [] : PECAS_TXT.filter(([re, alvo]) => re.test(nt) && !alvo.test(nr) && !devolv(re)).map(([, alvo]) => (rot.find(([k]) => k.source === alvo.source.split("|")[0]) || [0, null])[1]).filter(Boolean);
     if (falta.length && /PEDIDO ANOTADO/.test(nr)) {
       const extra = "\nTambém anotei: " + falta.map((x) => "*" + x + "*").join(", ") + " (um atendente confirma qual e o preço)";
       const k = resposta.indexOf("\n\nAssim que abrirmos");
