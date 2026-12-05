@@ -716,7 +716,7 @@ const PELICULA = /(^|[^A-Z])(PELICULA|PELICULAS|PELI)([^A-Z]|$)/;
 // Duvida tecnica sobre a peca: so o atendente sabe responder (a IA so repetia a lista)
 const FERRAMENTA = /(^|[^A-Z])(JOGO DE CHAVES?|KIT DE CHAVES?|CHAVES? DE FENDA|CHAVE PHILIPS|FERRAMENTAS?|PINCA|ESTILETE|ALICATE)([^A-Z]|$)/;
 const BIOMETRIA = /(^|[^A-Z])(DIGITAL|BIOMETRIA|LEITOR DE DIGITAL)([^A-Z]|$)/;
-const DUVIDA_PECA = /(^|[^A-Z])(POR GERACAO|CADA GERACAO|MARCA|QUALIDADE|DIFERENCA|CALIBRA|CALIBRAR|GENUINA|BIOMETRIA|DIGITAL|AMBOS|AMBAS|ABOS|AS DUAS|OS DOIS|DIAMOND|DIAMONDS|PRESTA)([^A-Z]|$)/;
+const DUVIDA_PECA = /(^|[^A-Z])(POR GERACAO|CADA GERACAO|MARCA|QUALIDADE|DIFERENCA|CALIBRA|CALIBRAR|GENUINA|BIOMETRIA|DIGITAL|AMBOS|AMBAS|ABOS|AS DUAS|OS DOIS|DIAMOND|DIAMONDS|PRESTA|BAIXINHA|BAIXINHO|BAIXA QUALIDADE)([^A-Z]|$)/;
 // Pedido: o robo confirma a peca escolhida (com o modelo) e passa para o atendente com a bolinha
 const PEDIDO = /(^|[^A-Z])(SEPARA|SEPARAR|TRAZ|TRAZER|MANDA|MANDE|ENVIA|ENVIE|PODE MANDAR|PODE TRAZER|PODE SEPARAR|PODE ENVIAR|VOU QUERER|VOU LEVAR|QUERO ESSA|QUERO ESSE|QUERO UMA|QUERO UM|FECHA|FECHADO|VOU FICAR|FICO COM|PODE SER|ESSA MESMO|ESSE MESMO)([^A-Z]|$)/;
 
@@ -984,13 +984,19 @@ async function ehComprovante(env, tel, texto, anexo) {
   } catch (e) { return false; }
 }
 
+// So a bolinha: quando o robo chama o atendente, nao manda "Ok" escrito (05/12, usuario pediu). Tira "Ok" solto no fim.
+function bolinha(resp) {
+  const r = String(resp || "").replace(/(^|\n|[!.?😊]\s+)[ \t]*Ok[.!]?[ \t]*$/i, "$1").trim();
+  return r ? "🔴 " + r : "🔴";
+}
+
 async function passarParaHumano(env, tel, textoCliente, enviar, respPronta) {
   const resp = respPronta || (foraDoHorarioLoja() ? "Recebemos sua mensagem! Assim que abrirmos, já te respondemos 😊" : "Ok");
   const hist = await lerHistorico(env, tel);
   hist.push({ role: "user", content: textoCliente }, { role: "assistant", content: resp });
   await salvarHistorico(env, tel, hist);
-  await enviar(env, tel, "🔴 " + resp);
-  await registrar(env, tel, "robo", resp);
+  await enviar(env, tel, bolinha(resp));
+  await registrar(env, tel, "robo", bolinha(resp).replace(/^🔴\s*/, "") || "🔴");
   await pausar(env, tel, "humano");
   await estado(env, tel, { aguardando: 1, motivo: textoCliente.slice(0, 120), pausa_ate: Date.now() + PAUSA_TTL * 1000 });
 }
@@ -1102,7 +1108,7 @@ async function mensagemDoCliente(env, tel, texto, enviar) {
   // So um numero de modelo ("do 12", "e o 12", "12 pro", "tela 13"): pode ser iPhone, Redmi Note, Samsung... pergunta a marca
   { const resto = junto.replace(/(^|[^A-Z0-9])(E|O|A|DO|DA|DE|TEM|TELA|FRONTAL|DISPLAY|PRO|MAX|PLUS|MINI|VOCE|VC|ME|VE|VER|PRA|PARA|FAVOR|POR|BOM|DIA|BOA|TARDE|NOITE|ENTAO|TBM|TAMBEM|MAS|SO|UM|UMA|TA|ESTA)(?=[^A-Z0-9]|$)/g, " ").replace(/[^A-Z0-9]+/g, " ").trim();
     // "14 pro max" (11 a 17) e "12 mini"/"13 mini" so existem no iPhone: nao pergunta a marca
-    const soIphone = /(^|[^A-Z0-9])(1[1-7] PRO MAX|1[23] MINI)([^A-Z0-9]|$)/.test(junto);
+    const soIphone = /(^|[^A-Z0-9])(1[1-7] PRO MAX|1[23] MINI|1[4-7] PLUS|[678] PLUS)([^A-Z0-9]|$)/.test(junto);
     if (!ehPedido && !soIphone && /^(\d{1,2})( \1)*$/.test(resto) && parseInt(resto, 10) >= 5 && parseInt(resto, 10) <= 19) {
       await env.MEMORIA.delete("pend:" + tel);
       const resp = "Qual o modelo do celular? É iPhone, Xiaomi (Redmi/Note), Samsung ou outra marca? 😊";
@@ -1185,7 +1191,7 @@ async function mensagemDoCliente(env, tel, texto, enviar) {
     await passarParaHumano(env, tel, textoTodo, enviar);
     return;
   }
-  const { texto: resposta, chamouHumano, motivo } = rr;
+  let { texto: resposta, chamouHumano, motivo } = rr;
   // o cliente mandou outra mensagem enquanto o robo pensava: nao manda esta, a proxima responde tudo junto
   if (!(await aindaUltimo())) { await salvarHistorico(env, tel, histAntes); return; }
   await env.MEMORIA.delete("pend:" + tel);
@@ -1208,13 +1214,15 @@ async function mensagemDoCliente(env, tel, texto, enviar) {
   { const ultR = [...histAntes].reverse().find((m) => m.role === "assistant" && typeof m.content === "string" && !m.loja); // msg da loja nao conta como "resposta repetida" (01/12 Lopezzk TELA A32)
     const ultAssist = [...histAntes].reverse().find((m) => m.role === "assistant" && typeof m.content === "string");
     if (!chamouHumano && ultR && ultAssist === ultR && normalizar(ultR.content) === normalizar(resp2) && /R\$ \d/.test(resp2)) {
-      await enviar(env, tel, "🔴 Ok"); await registrar(env, tel, "robo", "Ok");
-      const hh = await lerHistorico(env, tel); if (hh.length) { hh[hh.length - 1] = { role: "assistant", content: "Ok" }; await salvarHistorico(env, tel, hh); }
+      await enviar(env, tel, "🔴"); await registrar(env, tel, "robo", "🔴");
+      const hh = await lerHistorico(env, tel); if (hh.length) { hh[hh.length - 1] = { role: "assistant", content: "🔴" }; await salvarHistorico(env, tel, hh); }
       await pausar(env, tel); await estado(env, tel, { aguardando: 1, motivo: "Repetiu a pergunta: " + textoTodo.slice(0, 100), pausa_ate: Date.now() + PAUSA_TTL * 1000 });
       return;
     } }
-  await enviar(env, tel, chamouHumano ? "🔴 " + resp2 : resp2);
-  await registrar(env, tel, "robo", resp2);
+  // resposta so "Ok" sem ter chamado o atendente: trata como chamada (so a bolinha)
+  if (!chamouHumano && /^Ok[.!]?$/i.test(resp2.trim())) { chamouHumano = true; motivo = motivo || textoTodo.slice(0, 120); }
+  await enviar(env, tel, chamouHumano ? bolinha(resp2) : resp2);
+  await registrar(env, tel, "robo", chamouHumano ? (bolinha(resp2).replace(/^🔴\s*/, "") || "🔴") : resp2);
   if (chamouHumano) {
     await pausar(env, tel, "humano");
     await estado(env, tel, { aguardando: 1, motivo, pausa_ate: Date.now() + PAUSA_TTL * 1000 });

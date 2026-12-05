@@ -116,7 +116,7 @@ export async function resumoDoDia(env, dia) {
           if (r.insistiu_apos_nao_temos.casos.length < MAX_CASOS) r.insistiu_apos_nao_temos.casos.push({ tel: fim4, hora: hm(x.em), pediu: corta(L[i - 2] && L[i - 2].de === "cliente" ? L[i - 2].texto : "", 50), insistiu: corta(x.texto, 50), resposta: resp ? corta(resp.texto, 50) : "(nenhuma)" });
         }
       } else if (x.de === "robo") {
-        const ok = x.texto.trim() === "Ok" || /^Recebemos sua mensagem! Assim que abrirmos/.test(x.texto) || /^Recebemos seu comprovante/.test(x.texto);
+        const ok = x.texto.trim() === "Ok" || x.texto.trim() === "🔴" || /^Recebemos sua mensagem! Assim que abrirmos/.test(x.texto) || /^Recebemos seu comprovante/.test(x.texto);
         if (R_PEDIDO_ROBO.test(n)) { r.passagens_atendente.total++; r.passagens_atendente.pedidos_anotados++; motivos["pedido"] = (motivos["pedido"] || 0) + 1; }
         else if (ok) {
           const q = L[i - 1] && L[i - 1].de === "cliente" ? L[i - 1].texto : "";
