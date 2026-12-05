@@ -404,6 +404,16 @@ async function buscarEstoqueBase(busca, tipo, env) {
     }
     // iPhone antigo: o cadastro usa "IPHONE 8G", "IPHONE 7G"
     if (!j.disponivel && /(^| )IPHONE [5-8]( |$)/.test(normalizar(busca))) { const b4 = normalizar(busca).replace(/(^| )IPHONE ([5-8])(?= |$)/, "$1IPHONE $2G"); const j4 = await consultaPonte(b4); if (j4.disponivel) j = j4; }
+    // "REDMI 7" nao e "NOTE 7": cliente pediu Redmi N (sem Note) e a ponte devolveu so Note N (05/12 Ponto Com: bateria do Redmi 7 anotada como Note 7)
+    { const mR = nb.match(/(^| )REDMI (\d+[A-Z]?)( |$)/);
+      if (mR && !/(^| )NOTE( |$)/.test(nb) && Array.isArray(j.opcoes)) {
+        const n = mR[2];
+        const so = (o) => { const x = normalizar(o); return new RegExp("(^|[^A-Z0-9])NOTE " + n + "([^A-Z0-9]|$)").test(x) && !new RegExp("(^|[^A-Z0-9])(REDMI|MI|XIAOMI) " + n + "([^A-Z0-9]|$)").test(x); };
+        const f = j.opcoes.filter((o) => !so(o));
+        if (f.length !== j.opcoes.length) {
+          if (f.length) j.opcoes = f; else { delete j.opcoes; j.disponivel = false; j.mensagem = "No momento não temos essa peça disponível."; }
+        }
+      } }
     delete j.busca;
     if (filtroAro && Array.isArray(j.opcoes)) {
       const f = j.opcoes.filter((o) => normalizar(o).includes(filtroAro));
