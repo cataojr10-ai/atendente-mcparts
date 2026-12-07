@@ -415,7 +415,17 @@ async function buscarEstoqueBase(busca, tipo, env) {
     if (Array.isArray(j.opcoes)) {
       const VAR = ["PRO", "PLUS", "MAX", "LITE", "ULTRA", "MINI", "PLAY", "POWER", "NEO", "FE", "PRIME", "STYLUS", "FUSION", "TURBO"];
       const tb = normalizar(busca).split(/[^A-Z0-9]+/).filter(Boolean);
-      const tc = normalizar(env.__ctx || "").split(/[^A-Z0-9]+/).filter(Boolean);
+      // So olha o trecho da conversa que fala desta peca/modelo: "Tampa 13 pro max azul / Tela 13 pro / Tela 15 pro" nao pode exigir MAX na tela 13 pro nem na 15 pro (07/12 Rodrigo: 'nao temos' com estoque)
+      let ctxBruto = normalizar(env.__ctx || "");
+      { const segs = ctxBruto.split(/\n|;|,/).map((x) => x.trim()).filter(Boolean);
+        const nums = tb.filter((w) => /\d/.test(w));
+        if (segs.length > 1 && nums.length) {
+          let sel = segs.filter((sg) => { const tk = sg.split(/[^A-Z0-9]+/); return nums.every((n) => tk.includes(n)); });
+          const tp = normalizar(tipo || "").split(/[^A-Z]+/).filter((w) => w && w !== "TODOS")[0];
+          if (tp && sel.length > 1) { const sel2 = sel.filter((sg) => sg.includes(tp.slice(0, 4))); if (sel2.length) sel = sel2; }
+          if (sel.length) ctxBruto = sel.join(" \n ");
+        } }
+      const tc = ctxBruto.split(/[^A-Z0-9]+/).filter(Boolean);
       const ult = tb[tb.length - 1];
       const exige = [];
       for (let i = 0; i < tc.length - 1; i++) {
@@ -709,7 +719,9 @@ const PERGUNTA_VALOR = /(^|[^A-Z])(VALOR|VALORES|PRECO|PRECOS|QUANTO|QTO|QNTO|OR
 const ESPERA_MS = 12000; // junta mensagens seguidas do cliente numa resposta so
 
 // Assuntos que vao direto para o atendente (pedido, troca, defeito, entrega)
-const PARA_HUMANO = /(^|[^A-Z])(TROCA|TROCAR|DEFEITO|DEVOLU[A-Z]*|DEVOLVER|APAGOU|APAGADA|APAGADO|QUEIMOU|QUEIMADA|QUEIMADO|NAO LIGA|NAO GERA|ERRADA|ERRADO|MANDOU|MANDARAM|ENVIOU|SAIU|CHEGOU|CADE|AGUARDO|JA FOI|FERIADO|VAI ABRIR|VAO ABRIR|VAI FUNCIONAR|VAO FUNCIONAR|VAO ATENDER|VAI ATENDER|AMANHA (VOCES |VCS |VC )?(ABRE|ABREM|ATENDE|ATENDEM|FUNCIONA)|(SEGUNDA|TERCA|QUARTA|QUINTA|SEXTA|SABADO|DOMINGO|AMANHA)( E [A-Z]+)? (ABRE|ABREM|ATENDE|ATENDEM|FUNCIONA)|NAO QUERO IA|ESSA IA|ESSE ROBO|ROBO|ROBOZINHO|FALAR COM ATENDENTE|FALAR COM ALGUEM|FALAR COM UMA PESSOA|ATENDENTE HUMANO|PESSOA DE VERDADE|DESATIVA|PIX|CHAVE PIX|QUAL CHAVE|QUAL A CHAVE|COMPROVANTE|PAGUEI|PAGAR|PAGAMENTO|BOLETO|DEVENDO|DEVO|DANDO ERRO|NAO ME RESPONDEU|NAO RESPONDEU|NAO ME RESPONDE|SEM RESPOSTA|OLHA (AI|AE|DIREITO|DIREITINHO|DE NOVO|NOVAMENTE|MELHOR|BEM)|CONFERE (AI|AE|DIREITO|DE NOVO|NOVAMENTE)|VERIFICA (AI|AE|DIREITO|DE NOVO|NOVAMENTE)|TEM SIM|TINHA SIM)([^A-Z]|$)/;
+const PARA_HUMANO = /(^|[^A-Z])(TROCA|TROCAR|DEFEITO|DEVOLU[A-Z]*|DEVOLVER|APAGOU|APAGADA|APAGADO|QUEIMOU|QUEIMADA|QUEIMADO|NAO LIGA|NAO GERA|ERRADA|ERRADO|MANDOU|MANDARAM|ENVIOU|SAIU|CHEGOU|CADE|AGUARDO|JA FOI|FERIADO|VAI ABRIR|VAO ABRIR|VAI FUNCIONAR|VAO FUNCIONAR|VAO ATENDER|VAI ATENDER|AMANHA (VOCES |VCS |VC )?(ABRE|ABREM|ATENDE|ATENDEM|FUNCIONA)|(SEGUNDA|TERCA|QUARTA|QUINTA|SEXTA|SABADO|DOMINGO|AMANHA)( E [A-Z]+)? (ABRE|ABREM|ATENDE|ATENDEM|FUNCIONA)|NAO QUERO IA|ESSA IA|ESSE ROBO|ROBO|ROBOZINHO|FALAR COM ATENDENTE|FALAR COM ALGUEM|FALAR COM UMA PESSOA|ATENDENTE HUMANO|PESSOA DE VERDADE|DESATIVA|PIX|CHAVE PIX|QUAL CHAVE|QUAL A CHAVE|COMPROVANTE|PAGUEI|PAGAR|PAGAMENTO|BOLETO|DEVENDO|DEVO|DANDO ERRO|NAO ME RESPONDEU|NAO RESPONDEU|NAO ME RESPONDE|SEM RESPOSTA|OLHA (AI|AE|DIREITO|DIREITINHO|DE NOVO|NOVAMENTE|MELHOR|BEM)|CONFERE (AI|AE|DIREITO|DE NOVO|NOVAMENTE)|VERIFICA (AI|AE|DIREITO|DE NOVO|NOVAMENTE)|TEM SIM|TINHA SIM|(TA|ESTA|TAH) VINDO|JA VEM|VAI VIR)([^A-Z]|$)/;
+// Cobranca curta ('Viu', 'E ai?') sozinha na mensagem = cliente esperando a loja (07/12 Matheus: 'Viu' recebeu 'nao temos' repetido)
+const COBRANCA_CURTA = /^(VIU|VIU\?|E AI|E AI\?|AI|ALO|OI\?|\?+)$/;
 // A loja nao vende capinha; pelicula vende junto com a tela (o atendente confere o modelo)
 const CAPINHA = /(^|[^A-Z])(CAPINHA|CAPINHAS|CAPA|CAPAS)([^A-Z]|$)/;
 const PELICULA = /(^|[^A-Z])(PELICULA|PELICULAS|PELI)([^A-Z]|$)/;
@@ -1159,7 +1171,7 @@ async function mensagemDoCliente(env, tel, texto, enviar) {
     await env.MEMORIA.delete("pend:" + tel);
     await passarParaHumano(env, tel, textoTodo, enviar); return;
   }
-  if (PARA_HUMANO.test(junto) || FALA_COMPROVANTE.test(junto.replace(/[^A-Z0-9 ]/g, " ").replace(/\s+/g, " "))) {
+  if (PARA_HUMANO.test(junto) || COBRANCA_CURTA.test(junto.trim()) || FALA_COMPROVANTE.test(junto.replace(/[^A-Z0-9 ]/g, " ").replace(/\s+/g, " "))) {
     await env.MEMORIA.delete("pend:" + tel);
     // "manda essa de 130, na troca da outra": e pedido tambem, mostra o modelo
     if (ehPedido && acharPedido(await lerHistorico(env, tel), textoTodo)) { await anotarPedido(env, tel, textoTodo, enviar); return; }
