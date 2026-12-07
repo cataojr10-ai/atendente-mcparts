@@ -648,7 +648,7 @@ async function enviarZapi(env, tel, texto) { { const sd = (await env.MEMORIA.get
   });
   const j = await r.json().catch(() => ({}));
   console.log("envio", "tam", String(env.ZAPI_INSTANCE).trim().length, String(env.ZAPI_TOKEN).trim().length, r.status, JSON.stringify(j)); const id = j.messageId || j.zaapId || j.id;
-  if (id) await env.MEMORIA.put("enviado:" + id, "1", { expirationTtl: 60 * 30 });
+  if (id) { await env.MEMORIA.put("enviado:" + id, "1", { expirationTtl: 60 * 30 }); await guardarMsg(env, id, texto); }
   return r.ok;
 }
 async function enviarMeta(env, tel, texto) {
@@ -1304,6 +1304,25 @@ async function mensagemDoGrupo(env, grupo, nomeGrupo, remetente, nomeRemetente, 
   } catch (e) { console.log("grupo erro", e && e.message); }
 }
 
+// Guarda o texto de cada mensagem por id (7 dias) para entender quando o cliente RESPONDE/CITA uma mensagem antiga no WhatsApp
+// (07/12 Lucas Duarte: "tem dessa ainda? de 225" citando o Note 14 OLED).
+async function guardarMsg(env, id, texto) {
+  try { if (id && texto && String(texto).trim()) await env.MEMORIA.put("msg:" + id, String(texto).slice(0, 800), { expirationTtl: 7 * 24 * 3600 }); } catch (e) {}
+}
+async function comCitacao(env, body, texto) {
+  try {
+    const ref = body && (body.referenceMessageId || (body.quotedMessage && body.quotedMessage.messageId));
+    if (!ref) return texto;
+    let q = (await env.MEMORIA.get("msg:" + ref)) || (body.quotedMessage && (body.quotedMessage.message || body.quotedMessage.text)) || "";
+    console.log("citacao", String(ref).slice(-6), q ? "achou" : "nao achou");
+    q = String(q).trim();
+    if (!q) return texto;
+    const nums = [...String(texto).matchAll(/(\d{2,4})/g)].map((m) => m[1]);
+    const linhas = q.split("\n").map((l) => l.trim()).filter(Boolean);
+    if (linhas.length > 1) { const f = linhas.filter((l) => nums.some((n) => l.includes(n))); q = (f.length ? f : linhas).slice(0, 4).join(" / "); }
+    return texto + "\n(O cliente está respondendo a esta mensagem anterior: \"" + q.slice(0, 300) + "\")";
+  } catch (e) { return texto; }
+}
 async function apagarZapi(env, tel, id) { try { const inst = (String(env.ZAPI_INSTANCE).match(/instances\/([A-Za-z0-9]+)/) || [0, String(env.ZAPI_INSTANCE).trim()])[1]; const r = await fetch(`https://api.z-api.io/instances/${inst}/token/${String(env.ZAPI_TOKEN).trim()}/messages?messageId=${encodeURIComponent(id)}&phone=${tel}&owner=true`, { method: "DELETE", headers: { "Client-Token": String(env.ZAPI_CLIENT_TOKEN).trim() } }); console.log("apagar", r.status); } catch (e) { console.log("apagar erro", e && e.message); } } // O whisper escreve "Cartão" para "Catão" (nome do dono) quando o cliente o chama: o robô respondia "não aceitamos cartão".
 function corrigirTranscricao(t) {
   return String(t || "").replace(/(^|[.!?]\s+)((?:ô|ó|oh|ei|opa|fala)[, ]+)?cart[ãa]o\s*,/gi, (m, a, b) => a + (b || "") + "Catão,");
@@ -1328,6 +1347,7 @@ async function transcrever(env, url) { try { const b = new Uint8Array(await (awa
 
   let texto = body.text && body.text.message ? String(body.text.message) : ""; if (!texto && !body.fromMe && body.audio && body.audio.audioUrl && env.AI && !(await estaPausado(env, tel))) texto = await transcrever(env, body.audio.audioUrl);
 
+  await guardarMsg(env, id, texto);
   if (body.fromMe) {
     if (body.fromApi || (id && (await env.MEMORIA.get("enviado:" + id)))) return; const saidas = (await env.MEMORIA.get("saidas", "json")) || []; if (texto && saidas.some((s) => s && texto.includes(s))) return; // foi o proprio robo
     if (id && texto.trim().startsWith("/")) await apagarZapi(env, tel, id); await mensagemDaLoja(env, tel, texto, enviarZapi);
@@ -1345,7 +1365,7 @@ async function transcrever(env, url) { try { const b = new Uint8Array(await (awa
     return;
   }
   await registrar(env, tel, "cliente", texto, { nome: body.senderName || body.chatName || "" });
-  await mensagemDoCliente(env, tel, texto, enviarZapi);
+  await mensagemDoCliente(env, tel, await comCitacao(env, body, texto), enviarZapi);
 }
 
 async function webhookMeta(body, env) {
