@@ -417,7 +417,7 @@ async function buscarEstoqueBase(busca, tipo, env) {
       const tb = normalizar(busca).split(/[^A-Z0-9]+/).filter(Boolean);
       // So olha o trecho da conversa que fala desta peca/modelo: "Tampa 13 pro max azul / Tela 13 pro / Tela 15 pro" nao pode exigir MAX na tela 13 pro nem na 15 pro (07/12 Rodrigo: 'nao temos' com estoque)
       let ctxBruto = normalizar(env.__ctx || "");
-      { const segs = ctxBruto.split(/\n|;|,/).map((x) => x.trim()).filter(Boolean);
+      { const segs = String(env.__ctx || "").split(/\n|;|,/).map((x) => normalizar(x).trim()).filter(Boolean); // normalizar troca \n por espaco: separa antes
         const nums = tb.filter((w) => /\d/.test(w));
         if (segs.length > 1 && nums.length) {
           let sel = segs.filter((sg) => { const tk = sg.split(/[^A-Z0-9]+/); return nums.every((n) => tk.includes(n)); });
