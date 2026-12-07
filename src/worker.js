@@ -1166,6 +1166,15 @@ async function mensagemDoCliente(env, tel, texto, enviar) {
     await env.MEMORIA.delete("pend:" + tel);
     await passarParaHumano(env, tel, textoTodo, enviar); return;
   }
+  // "Oi tem dessa ainda? De 225 c/aro": cliente fala de uma peca ANTIGA pelo preco, e esse preco nao esta em nenhuma lista recente do robo.
+  // Nao chuta a ultima lista (07/12 Lucas Duarte: robo mandou/anotou a 16 Pro Max R$ 650, a peca era um note 14 OLED R$ 225): atendente confere.
+  if (!ehPedido && /(^| )(DESSA|DESSE|ESSA|ESSE|AQUELA|AQUELE|DAQUELA|DAQUELE|AINDA)( |$)/.test(junto) && !junto.split(/[^A-Z0-9]+/).some((w) => /[A-Z]/.test(w) && /\d/.test(w))) {
+    const m = junto.match(/(^| )(DE|POR|VALOR|R\$) ?(\d{2,4})(?=[^0-9]|$)/);
+    if (m) {
+      const h8 = (await lerHistorico(env, tel)).slice(-8).map((x) => String(x.content || "")).join("\n");
+      if (!new RegExp("R\\$ " + m[3] + ",").test(h8)) { await env.MEMORIA.delete("pend:" + tel); await passarParaHumano(env, tel, textoTodo, enviar); return; }
+    }
+  }
   // Duvida sobre a peca ("qual a marca da oled?", "tem diamonds?", "as duas sao oled?", "calibra?"), sem citar modelo: vai para o atendente
   if (!ehPedido && DUVIDA_PECA.test(junto) && !junto.split(/[^A-Z0-9]+/).some((w) => /[A-Z]/.test(w) && /\d/.test(w))) {
     await env.MEMORIA.delete("pend:" + tel);
