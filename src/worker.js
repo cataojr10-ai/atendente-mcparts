@@ -415,7 +415,17 @@ async function buscarEstoqueBase(busca, tipo, env) {
     if (Array.isArray(j.opcoes)) {
       const VAR = ["PRO", "PLUS", "MAX", "LITE", "ULTRA", "MINI", "PLAY", "POWER", "NEO", "FE", "PRIME", "STYLUS", "FUSION", "TURBO"];
       const tb = normalizar(busca).split(/[^A-Z0-9]+/).filter(Boolean);
-      const tc = normalizar(env.__ctx || "").split(/[^A-Z0-9]+/).filter(Boolean);
+      // So olha o trecho da conversa que fala desta peca/modelo: "Tampa 13 pro max azul / Tela 13 pro / Tela 15 pro" nao pode exigir MAX na tela 13 pro nem na 15 pro (07/12 Rodrigo: 'nao temos' com estoque)
+      let ctxBruto = normalizar(env.__ctx || "");
+      { const segs = ctxBruto.split(/\n|;|,/).map((x) => x.trim()).filter(Boolean);
+        const nums = tb.filter((w) => /\d/.test(w));
+        if (segs.length > 1 && nums.length) {
+          let sel = segs.filter((sg) => { const tk = sg.split(/[^A-Z0-9]+/); return nums.every((n) => tk.includes(n)); });
+          const tp = normalizar(tipo || "").split(/[^A-Z]+/).filter((w) => w && w !== "TODOS")[0];
+          if (tp && sel.length > 1) { const sel2 = sel.filter((sg) => sg.includes(tp.slice(0, 4))); if (sel2.length) sel = sel2; }
+          if (sel.length) ctxBruto = sel.join(" \n ");
+        } }
+      const tc = ctxBruto.split(/[^A-Z0-9]+/).filter(Boolean);
       const ult = tb[tb.length - 1];
       const exige = [];
       for (let i = 0; i < tc.length - 1; i++) {
