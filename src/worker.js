@@ -270,6 +270,16 @@ async function buscarEstoqueBase(busca, tipo, env) {
   else if (/(^| )(COM ARO|C\/ARO)( |$)/.test(nb)) filtroAro = "C/ARO";
   // "flex/placa de carga" e o conector; "tela/display/lcd" ja vai no tipo
   let ctx = normalizar(env.__ctx || "");
+  // Pedido em lista (uma peca por linha): os filtros abaixo (lente, bateria, cor da tampa...) leem so as LINHAS que falam deste modelo e desta peca.
+  // Sem isso, "Tela A03 / Tela 14c / ... / 1 lente de camera note 7" exigia LENTE na tela e dava "nao temos" em tudo (07/12 Matheus)
+  { const linhasC = String(env.__ctx || "").split(/\n|;/).map((x) => normalizar(x).trim()).filter(Boolean);
+    const modsC = normalizar(busca).split(/[^A-Z0-9]+/).filter((x) => /\d/.test(x));
+    if (linhasC.length > 1 && modsC.length) {
+      let sel = linhasC.filter((l) => { const tk = l.split(/[^A-Z0-9]+/); return modsC.some((m) => tk.includes(m)); });
+      const tp = normalizar(tipo || "").split(/[^A-Z]+/).filter((w) => w && w !== "TODOS")[0];
+      if (tp && sel.length > 1) { const s2 = sel.filter((l) => l.includes(tp.slice(0, 4))); if (s2.length) sel = s2; }
+      if (sel.length) ctx = sel.join(" \n ");
+    } }
   // lista de pecas: usa so o item da lista que fala deste modelo (para os filtros de bateria/lente/codigo)
   { const mods = normalizar(busca).split(/[^A-Z0-9]+/).filter((x) => /\d/.test(x));
     const partes = ctx.split(/\n|,|;|\/| E (?=[A-Z])/).map((s) => s.trim()).filter(Boolean);
