@@ -782,7 +782,7 @@ function respostaPelaLista(hist, texto) {
 
 // Acha na ultima lista mandada a peca que o cliente escolheu ("a de 95", "sem aro", "vivid")
 // Pecas citadas no texto: se o cliente fala de outra peca (ou de duas), a linha da lista nao serve sozinha
-const PECAS_TXT = [[/(^| )(TAMPA|TRASEIRA|VIDRO TRASEIRO)( |$)/, /TAMPA|TRASEIR/], [/(^| )BATERIA( |$)/, /BATERIA/], [/(^| )(DOCK|DOC|DOK|CONECTOR|PLACA DE CARGA|FLEX DE CARGA)( |$)/, /DOCK|CONECTOR/], [/(^| )(TELA|DISPLAY|FRONTAL|LCD)( |$)/, /FRONTAL/], [/(^| )PELICULA( |$)/, /PELICULA/], [/(^| )LENTE( |$)/, /LENTE/], [/(^| )CAMERA( |$)/, /CAMERA/], [/(^| )AURICULAR( |$)/, /AURICULAR/]];
+const PECAS_TXT = [[/(^| )(TAMPA|TRASEIRA|VIDRO TRASEIRO)( |$)/, /TAMPA|TRASEIR/], [/(^| )BATERIA( |$)/, /BATERIA/], [/(^| )(DOCK|DOC|DOK|CONECTOR|PLACA( DE)? CARGA|FLEX( DE)? CARGA|PLAQUINHA)( |$)/, /DOCK|CONECTOR/], [/(^| )(TELA|DISPLAY|FRONTAL|LCD)( |$)/, /FRONTAL/], [/(^| )PELICULA( |$)/, /PELICULA/], [/(^| )LENTE( |$)/, /LENTE/], [/(^| )CAMERA( |$)/, /CAMERA/], [/(^| )AURICULAR( |$)/, /AURICULAR/]];
 function pecasBatem(texto, linhas) {
   const t = normalizar(texto);
   const citadas = PECAS_TXT.filter(([re]) => re.test(t));
@@ -792,11 +792,15 @@ function pecasBatem(texto, linhas) {
 // Modelo com a marca separada do numero ("note 8", "iphone 11", "poco x3"): a linha da lista tem que ser desse modelo
 function modelosComMarca(t) {
   const out = [];
-  for (const m of t.matchAll(/(^| )(NOTE|REDMI|POCO|MI|IPHONE|IP|REALME|INFINIX) ([A-Z]?\d{1,2}[A-Z]?)(?= |$)/g)) out.push([m[2] === "IP" ? "IPHONE" : m[2], m[3]]);
+  for (const m of t.matchAll(/(^| )(NOTE|REDMI|POCO|MI|IPHONE|IP|REALME|INFINIX) ([A-Z]?\d{1,2}[A-Z]?)(?: (PRO|PLUS|MAX|LITE|ULTRA|MINI|FE))?(?= |$)/g)) out.push([m[2] === "IP" ? "IPHONE" : m[2], m[3], m[4] || ""]);
   return out;
 }
 function linhaTemModelo(linha, mm) {
-  return new RegExp("(^|[^A-Z0-9])" + mm[0] + " " + mm[1] + "([^0-9]|$)").test(normalizar(linha));
+  if (!new RegExp("(^|[^A-Z0-9])" + mm[0] + " " + mm[1] + "([^0-9]|$)").test(normalizar(linha))) return false;
+  // "note 12" nao e "NOTE 12 PRO" (09/12 Juninho: pediu Note 12 e anotou a linha do Note 12 Pro); se o cliente disse a versao (PRO...), a linha tem que ter
+  const tk = tokens(linha);
+  if (mm[2]) { for (let i = 0; i + 2 < tk.length + 0; i++) if (tk[i] === mm[0] && tk[i + 1] === mm[1] && tk[i + 2] === mm[2]) return true; return false; }
+  return !soOutraVersao(tk, [mm[0], mm[1]]);
 }
 // Cliente disse a marca + nome do modelo ("moto one hyper", "samsung galaxy j7") e a linha da lista e de OUTRO modelo: nao e escolha da lista
 // (02/12 Global Cell: "Separa moto one hyper" virou "Pedido anotado: INFINIX HOT 11s" por causa da lista da loja)
@@ -874,19 +878,60 @@ function candidatosPedido(hist, texto) {
   return cand.length <= 5 && pecasBatem(texto, cand) ? cand : [];
 }
 
+const INSTR_PEDIDO = "(Instrução do sistema, vale mais que as outras regras: isto é um pedido. Responda SOMENTE confirmando a peça escolhida com o modelo e o preço, no formato \"Pedido anotado: *NOME DA PEÇA* - R$ 0,00\" (uma linha por peça), mesmo fora do horário. Não use a frase padrão de passar para o atendente. Use a lista que já está na conversa; se o cliente escolheu pelo preço, ache a peça com esse preço. Se a peça não apareceu na conversa, consulte o estoque e confirme a que ele pediu. Não diga que não temos uma peça que apareceu na conversa. JK, VIVID, INCELL, OLED e DIAMONDS são qualidades de TELA (FRONTAL): se o cliente falou só isso com o modelo (ex.: \"manda uma Jk do 13 pro max\"), confirme a TELA daquele modelo e nunca auricular, flex ou outra peça.)";
+
+// Pedido com varios modelos/pecas: cada item e anotado separado e conferido com o que o cliente escreveu (09/12: "Tela g84 / Tela g10" anotou so a G84)
+function segmentosPedido(texto) {
+  const base = String(texto || "").split("\n(O cliente está respondendo")[0];
+  const pedacos = [];
+  for (const ln of base.split(/\n+/).map((x) => x.trim()).filter(Boolean)) {
+    const partes = ln.split(/\s+e\s+/i);
+    if (partes.length > 1 && partes.every((x) => /\d/.test(x))) pedacos.push(...partes); else pedacos.push(ln);
+  }
+  const segs = [];
+  for (const pc of pedacos) {
+    const n = normalizar(pc);
+    if (/^\W*\d{2,4}([,.]\d{2})?\W*$/.test(n) || /R\$/.test(pc)) { if (segs.length) segs[segs.length - 1] += " " + pc; continue; } // so preco: vale para o item anterior
+    if (/\d/.test(n)) {
+      const pecaAnt = segs.length ? (normalizar(segs[segs.length - 1]).match(/(^| )(TELA|DISPLAY|FRONTAL|BATERIA|DOCK|DOC|TAMPA|LENTE|CAMERA|PELICULA|CONECTOR)( |$)/) || [])[2] : "";
+      segs.push(!pecaAnt || PECAS_TXT.some(([re]) => re.test(n)) ? pc : pecaAnt + " " + pc);
+    } else if (segs.length) segs[segs.length - 1] += " " + pc; // "oled sem aro" depois do modelo
+  }
+  const comModelo = segs.filter((x) => /[A-Za-z]*\d/.test(x) && !/^\W*\d{2,4}([,.]\d{2})?\W*$/.test(x));
+  return comModelo.length >= 2 ? [...new Set(comModelo)].slice(0, 6) : [];
+}
+async function anotarPorItem(env, tel, segs) {
+  const partes = [];
+  for (const sg of segs) {
+    const h = await lerHistorico(env, tel);
+    const a = acharPedido(h, sg);
+    if (a) { const m = a.match(/^(.*) - (R\$ [\d.,]+)$/); partes.push("Pedido anotado: *" + (m ? m[1] : a) + "* - " + (m ? m[2] : "")); continue; }
+    const cs = candidatosPedido(h, sg);
+    if (cs.length >= 2) { partes.push("Pedido anotado! Um atendente já confirma qual delas:\n" + cs.join("\n")); continue; }
+    let tx = ""; try { tx = String((await responder(env, tel, sg, INSTR_PEDIDO)).texto || ""); } catch (e) { console.log("erro: Claude falhou (pedido item)", e && e.message); }
+    const linhas = tx.split("\n").map((l) => l.trim()).filter((l) => /R\$ \d/.test(l));
+    const nt = normalizar(tx);
+    const modelos = normalizar(sg).split(/[^A-Z0-9]+/).filter((w) => /[A-Z]/.test(w) && /\d/.test(w));
+    if (linhas.length && !/NAO TEMOS/.test(nt) && modelos.every((w) => nt.includes(w))) {
+      partes.push(linhas.length === 1 ? arrumarPedido("Pedido anotado: " + linhas[0].replace(/^- /, "")) : "Pedido anotado! Um atendente já confirma qual delas:\n" + linhas.join("\n"));
+    } else partes.push("Pedido anotado: *" + sg.replace(/\s+/g, " ").slice(0, 100) + "*\n(um atendente confirma)");
+  }
+  return partes.join("\n");
+}
 async function anotarPedido(env, tel, textoCliente, enviar) {
   const fora = foraDoHorarioLoja();
   const fim = fora ? "\n\nAssim que abrirmos, um atendente confirma e já separa 😊" : "";
   let resposta = "";
   let pedidoGenerico = false; // anotou o texto do cliente sem achar a peca na lista (05/12 "tela g53 sem aro": so existe c/aro)
-  const achou = acharPedido(await lerHistorico(env, tel), textoCliente);
+  const segsMulti = segmentosPedido(textoCliente);
+  const achou = segsMulti.length >= 2 ? null : acharPedido(await lerHistorico(env, tel), textoCliente);
   // Numero solto que nao e preco da lista nem modelo de iPhone ("bateria 98", audio mal entendido de "note 8"):
   // nao assume a ultima lista (era outro modelo). Anota e passa para o atendente conferir.
   const ntxt = normalizar(textoCliente);
   const numsSoltos = [...ntxt.matchAll(/(^|[^A-Z0-9])(\d{2,4})(?=[^A-Z0-9]|$)/g)].map((m) => parseInt(m[2], 10)).filter((n) => n >= 20);
   const semModelo = !ntxt.split(/[^A-Z0-9]+/).some((w) => /[A-Z]/.test(w) && /\d/.test(w));
   const histTxt = (await lerHistorico(env, tel)).slice(-8).map((m) => String(m.content || "")).join("\n");
-  if (!achou && numsSoltos.length && semModelo && PECAS_TXT.some(([re]) => re.test(ntxt)) && numsSoltos.every((n) => !new RegExp("R\\$ " + n + ",").test(histTxt))) {
+  if (segsMulti.length < 2 && !achou && numsSoltos.length && semModelo && PECAS_TXT.some(([re]) => re.test(ntxt)) && numsSoltos.every((n) => !new RegExp("R\\$ " + n + ",").test(histTxt))) {
     const resp0 = "Pedido anotado! Um atendente já confirma qual é o modelo 😊" + fim;
     await enviar(env, tel, "🔴 " + resp0);
     await registrar(env, tel, "robo", resp0);
@@ -894,7 +939,12 @@ async function anotarPedido(env, tel, textoCliente, enviar) {
     await estado(env, tel, { aguardando: 1, motivo: ("Pedido (modelo incerto): " + textoCliente).slice(0, 120), pausa_ate: Date.now() + PAUSA_TTL * 1000 });
     return;
   }
-  if (achou) {
+  if (segsMulti.length >= 2) {
+    resposta = (await anotarPorItem(env, tel, segsMulti)) + fim;
+    const hist = await lerHistorico(env, tel);
+    hist.push({ role: "user", content: textoCliente }, { role: "assistant", content: resposta });
+    await salvarHistorico(env, tel, hist);
+  } else if (achou) {
     const m = achou.match(/^(.*) - (R\$ [\d.,]+)$/);
     resposta = "Pedido anotado: *" + (m ? m[1] : achou) + "* - " + (m ? m[2] : "") + fim;
     const hist = await lerHistorico(env, tel);
@@ -906,8 +956,7 @@ async function anotarPedido(env, tel, textoCliente, enviar) {
     hist.push({ role: "user", content: textoCliente }, { role: "assistant", content: resposta });
     await salvarHistorico(env, tel, hist);
   } else {
-    let r; try { r = await responder(env, tel, textoCliente,
-      "(Instrução do sistema, vale mais que as outras regras: isto é um pedido. Responda SOMENTE confirmando a peça escolhida com o modelo e o preço, no formato \"Pedido anotado: *NOME DA PEÇA* - R$ 0,00\" (uma linha por peça), mesmo fora do horário. Não use a frase padrão de passar para o atendente. Use a lista que já está na conversa; se o cliente escolheu pelo preço, ache a peça com esse preço. Se a peça não apareceu na conversa, consulte o estoque e confirme a que ele pediu. Não diga que não temos uma peça que apareceu na conversa. JK, VIVID, INCELL, OLED e DIAMONDS são qualidades de TELA (FRONTAL): se o cliente falou só isso com o modelo (ex.: \"manda uma Jk do 13 pro max\"), confirme a TELA daquele modelo e nunca auricular, flex ou outra peça.)"); } catch (e) { console.log("erro: Claude falhou (pedido)", e && e.message); r = { texto: "" }; }
+    let r; try { r = await responder(env, tel, textoCliente, INSTR_PEDIDO); } catch (e) { console.log("erro: Claude falhou (pedido)", e && e.message); r = { texto: "" }; }
     const tx = String(r.texto || "");
     const linhas = tx.split("\n").map((l) => l.trim()).filter((l) => /R\$ \d/.test(l));
     if (/pedido anotado/i.test(tx)) resposta = arrumarPedido(tx.split("\n").map((l) => l.trim()).filter((l) => /pedido anotado|R\$ \d/i.test(l)).join("\n"));
