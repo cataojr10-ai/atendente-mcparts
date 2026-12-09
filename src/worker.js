@@ -403,7 +403,8 @@ async function buscarEstoqueBase(busca, tipo, env) {
     // cliente mandou o codigo da bateria (ND40, BN5P, MB50): so serve bateria com esse codigo
     if (normalizar(tipo) === "BATERIA" || /(^| )BATERIA( |$)/.test(ctx)) {
       const tb0 = normalizar(busca).split(" ");
-      const codigos = ctx.split(/[^A-Z0-9]+/).filter((x) => /^[A-Z]{2}[A-Z0-9]{2,4}$/.test(x) && /\d/.test(x) && !tb0.includes(x) && !(x[0] === "B" && tb0.includes(x.slice(1))));
+      // "MI11 LITE" (grudado) nao e codigo de bateria: letras e numero ja estao na busca separados ("MI 11"); 09/12 Gabriel Sousa 'bateria mi11 lite' deu 'nao temos' com estoque
+      const codigos = ctx.split(/[^A-Z0-9]+/).filter((x) => /^[A-Z]{2}[A-Z0-9]{2,4}$/.test(x) && /\d/.test(x) && !tb0.includes(x) && !(x[0] === "B" && tb0.includes(x.slice(1))) && !((x.match(/^([A-Z]+)(\d+)$/) || []).slice(1).length === 2 && x.match(/^([A-Z]+)(\d+)$/).slice(1).every((parte) => tb0.includes(parte))));
       if (codigos.length) {
         const comCod = (jj) => (jj.opcoes || []).filter((o) => codigos.some((c) => normalizar(o).includes(c)));
         let f = j.disponivel ? comCod(j) : [];
@@ -532,6 +533,11 @@ async function estaPausado(env, tel, texto) {
     const n = normalizar(texto);
     const modelo = n.split(/[^A-Z0-9]+/).some((w) => /[A-Z]/.test(w) && /\d/.test(w)) || /(^|[^A-Z])(IPHONE|NOTE|MOTO|REDMI|POCO|SAM|REALME|INFINIX)([^A-Z]|$)/.test(n);
     if (FALA_DE_PECA.test(n) && modelo && !PARA_HUMANO.test(n) && !FALA_COMPROVANTE.test(n.replace(/[^A-Z0-9 ]/g, " ").replace(/\s+/g, " ")) && !/\[FOTO\]/.test(n)) return false;
+  }
+  if (typeof v === "string" && v.startsWith("loja:") && texto && Date.now() - parseInt(v.slice(5), 10) >= 10 * 60 * 1000) {
+    const n = normalizar(texto);
+    const modelo = n.split(/[^A-Z0-9]+/).some((w) => /[A-Z]/.test(w) && /\d/.test(w)) || /(^|[^A-Z])(IPHONE|NOTE|MOTO|REDMI|POCO|SAM|REALME|INFINIX)([^A-Z]|$)/.test(n);
+    if (FALA_DE_PECA.test(n) && modelo && (/\?/.test(texto) || /(^|[^A-Z])TEM([^A-Z]|$)/.test(n) || PERGUNTA_VALOR.test(n)) && !PARA_HUMANO.test(n) && !FALA_COMPROVANTE.test(n.replace(/[^A-Z0-9 ]/g, " ").replace(/\s+/g, " ")) && !/\[FOTO\]/.test(n)) return false;
   }
   console.log("pausado: robo calado", tel, v);
   return true;
@@ -717,11 +723,12 @@ async function mensagemDaLoja(env, tel, texto, enviar) {
   // ficava mudo 1h quando o cliente respondia a lista pedindo uma peca (01/12 12h07, "Tampa 11 pro max")
   const ehLista = listaDaLoja(texto).length >= 1 || /(\d{2,4},\d{2}|R\$ ?\d{2,4}\b)/.test(String(texto || ""));
   const pausaSeg = ehLista ? 180 : 3600;
-  await env.MEMORIA.put("pausa:" + tel, "1", { expirationTtl: pausaSeg });
+  const valPausaLoja = ehLista ? "1" : "loja:" + Date.now(); // com carimbo: depois de 10 min, pergunta nova de peca com modelo volta a ser respondida (09/12 Ponto Do Cartao: "ok" da loja deixou 'tem tela do 15 pro max?' 73 min sem resposta)
+  await env.MEMORIA.put("pausa:" + tel, valPausaLoja, { expirationTtl: pausaSeg });
   await registrar(env, tel, "loja", texto);
   await estado(env, tel, { aguardando: 0, motivo: "", pausa_ate: Date.now() + pausaSeg * 1000 });
   await histDaLoja(env, tel, texto);
-  await env.MEMORIA.put("pausa:" + tel, "1", { expirationTtl: pausaSeg }); // humano respondeu: robo fica quieto 1h (com preco: 3 min)
+  await env.MEMORIA.put("pausa:" + tel, valPausaLoja, { expirationTtl: pausaSeg }); // humano respondeu: robo fica quieto 1h (com preco: 3 min)
 }
 
 // "me manda o valor", "quanto ta": e pergunta, nao pedido
@@ -729,14 +736,14 @@ const PERGUNTA_VALOR = /(^|[^A-Z])(VALOR|VALORES|PRECO|PRECOS|QUANTO|QTO|QNTO|OR
 const ESPERA_MS = 12000; // junta mensagens seguidas do cliente numa resposta so
 
 // Assuntos que vao direto para o atendente (pedido, troca, defeito, entrega)
-const PARA_HUMANO = /(^|[^A-Z])(TROCA|TROCAR|DEFEITO|DEVOLU[A-Z]*|DEVOLVER|APAGOU|APAGADA|APAGADO|QUEIMOU|QUEIMADA|QUEIMADO|NAO LIGA|NAO GERA|ERRADA|ERRADO|MANDOU|MANDARAM|ENVIOU|SAIU|CHEGOU|CADE|AGUARDO|JA FOI|FERIADO|VAI ABRIR|VAO ABRIR|VAI FUNCIONAR|VAO FUNCIONAR|VAO ATENDER|VAI ATENDER|AMANHA (VOCES |VCS |VC )?(ABRE|ABREM|ATENDE|ATENDEM|FUNCIONA)|(SEGUNDA|TERCA|QUARTA|QUINTA|SEXTA|SABADO|DOMINGO|AMANHA)( E [A-Z]+)? (ABRE|ABREM|ATENDE|ATENDEM|FUNCIONA)|NAO QUERO IA|ESSA IA|ESSE ROBO|ROBO|ROBOZINHO|FALAR COM ATENDENTE|FALAR COM ALGUEM|FALAR COM UMA PESSOA|ATENDENTE HUMANO|PESSOA DE VERDADE|DESATIVA|PIX|CHAVE PIX|QUAL CHAVE|QUAL A CHAVE|COMPROVANTE|PAGUEI|PAGAR|PAGAMENTO|BOLETO|DEVENDO|DEVO|DANDO ERRO|NAO ME RESPONDEU|NAO RESPONDEU|NAO ME RESPONDE|SEM RESPOSTA|OLHA (AI|AE|DIREITO|DIREITINHO|DE NOVO|NOVAMENTE|MELHOR|BEM)|CONFERE (AI|AE|DIREITO|DE NOVO|NOVAMENTE)|VERIFICA (AI|AE|DIREITO|DE NOVO|NOVAMENTE)|TEM SIM|TINHA SIM|(TA|ESTA|TAH) VINDO|JA VEM|VAI VIR)([^A-Z]|$)/;
+const PARA_HUMANO = /(^|[^A-Z])(TROCA|TROCAR|DEFEITO|DEVOLU[A-Z]*|DEVOLVER|APAGOU|APAGADA|APAGADO|QUEIMOU|QUEIMADA|QUEIMADO|NAO LIGA|NAO GERA|ERRADA|ERRADO|MANDOU|MANDARAM|ENVIOU|SAIU|CHEGOU|CADE|AGUARDO|JA FOI|FERIADO|VAI ABRIR|VAO ABRIR|VAI FUNCIONAR|VAO FUNCIONAR|VAO ATENDER|VAI ATENDER|AMANHA (VOCES |VCS |VC )?(ABRE|ABREM|ATENDE|ATENDEM|FUNCIONA)|(SEGUNDA|TERCA|QUARTA|QUINTA|SEXTA|SABADO|DOMINGO|AMANHA)( E [A-Z]+)? (ABRE|ABREM|ATENDE|ATENDEM|FUNCIONA)|NAO QUERO IA|ESSA IA|ESSE ROBO|ROBO|ROBOZINHO|FALAR COM ATENDENTE|FALAR COM ALGUEM|FALAR COM UMA PESSOA|ATENDENTE HUMANO|PESSOA DE VERDADE|DESATIVA|PIX|CHAVE PIX|QUAL CHAVE|QUAL A CHAVE|COMPROVANTE|PAGUEI|PAGAR|PAGAMENTO|BOLETO|DEVENDO|DEVO|DANDO ERRO|NAO ME RESPONDEU|NAO RESPONDEU|NAO ME RESPONDE|SEM RESPOSTA|OLHA (AI|AE|DIREITO|DIREITINHO|DE NOVO|NOVAMENTE|MELHOR|BEM)|CONFERE (AI|AE|DIREITO|DE NOVO|NOVAMENTE)|VERIFICA (AI|AE|DIREITO|DE NOVO|NOVAMENTE)|TEM SIM|TINHA SIM|(TA|ESTA|TAH) VINDO|JA VEM|VAI VIR|CREDITO|DE VOLTA|FECHAMENTO|TENHO ABERTO|EM ABERTO)([^A-Z]|$)/;
 // Cobranca curta ('Viu', 'E ai?') sozinha na mensagem = cliente esperando a loja (07/12 Matheus: 'Viu' recebeu 'nao temos' repetido)
 const COBRANCA_CURTA = /^(VIU|VIU\?|E AI|E AI\?|AI|ALO|OI\?|\?+)$/;
 // A loja nao vende capinha; pelicula vende junto com a tela (o atendente confere o modelo)
 const CAPINHA = /(^|[^A-Z])(CAPINHA|CAPINHAS|CAPA|CAPAS)([^A-Z]|$)/;
 const PELICULA = /(^|[^A-Z])(PELICULA|PELICULAS|PELI)([^A-Z]|$)/;
 // Duvida tecnica sobre a peca: so o atendente sabe responder (a IA so repetia a lista)
-const FERRAMENTA = /(^|[^A-Z])(JOGO DE CHAVES?|KIT DE CHAVES?|CHAVES? DE FENDA|CHAVE PHILIPS|FERRAMENTAS?|PINCA|ESTILETE|ALICATE)([^A-Z]|$)/;
+const FERRAMENTA = /(^|[^A-Z])(JOGO DE CHAVES?|KIT DE CHAVES?|CHAVES? DE FENDA|CHAVE PHILIPS|FERRAMENTAS?|PINCA|ESTILETE|ALICATE|MASCARAS? (DE )?UV)([^A-Z]|$)/;
 const BIOMETRIA = /(^|[^A-Z])(DIGITAL|BIOMETRIA|LEITOR DE DIGITAL)([^A-Z]|$)/;
 const DUVIDA_PECA = /(^|[^A-Z])(POR GERACAO|CADA GERACAO|MARCA|QUALIDADE|DIFERENCA|CALIBRA|CALIBRAR|GENUINA|BIOMETRIA|DIGITAL|AMBOS|AMBAS|ABOS|AS DUAS|OS DOIS|DIAMOND|DIAMONDS|PRESTA|BAIXINHA|BAIXINHO|BAIXA QUALIDADE)([^A-Z]|$)/;
 // Pedido: o robo confirma a peca escolhida (com o modelo) e passa para o atendente com a bolinha
@@ -826,6 +833,7 @@ function acharPedido(hist, texto) {
     if (!new RegExp("(^| )" + k.replace("/", "\\/") + "( |$)").test(t)) continue;
     const f = cand.filter((l) => N(l).includes(v));
     if (f.length) cand = f;
+    else if (k === "VIVID" || k === "INCELL" || k === "OLED") return null; // pediu a qualidade e a lista nao tem: nao chuta outra (09/12 Marcellus ...5722 "vivid oled" virou ORI CHINA); o Claude consulta
   }
   // pediu outro modelo (ex.: "manda tela do m12") que nao esta na linha: deixa para o Claude
   const modelos = t.split(/[^A-Z0-9]+/).filter((w) => /[A-Z]/.test(w) && /\d/.test(w));
@@ -905,6 +913,8 @@ async function anotarPedido(env, tel, textoCliente, enviar) {
     if (/pedido anotado/i.test(tx)) resposta = arrumarPedido(tx.split("\n").map((l) => l.trim()).filter((l) => /pedido anotado|R\$ \d/i.test(l)).join("\n"));
     else if (linhas.length) resposta = "Pedido anotado! Um atendente já confirma qual delas:\n" + linhas.join("\n");
     else { const cs = candidatosPedido(await lerHistorico(env, tel), textoCliente); resposta = cs.length ? "Pedido anotado! Um atendente já confirma qual delas:\n" + cs.join("\n") : /n[ãa]o temos/i.test(tx) ? tx : (pedidoGenerico = true, "Pedido anotado: *" + String(textoCliente).replace(/\s*\n+\s*/g, " / ").slice(0, 100) + "*\nUm atendente já confirma 😊"); }
+    // texto que nao e peca ("Consegue trazer?", "manda uma pelicula do G23 / junto da outra"): nao anota o texto do cliente, so chama o atendente (09/12 Igor ...1602, ...9681)
+    if (pedidoGenerico) { const ng = normalizar(textoCliente); const achadas = PECAS_TXT.filter(([re]) => re.test(ng)); if (!achadas.length || (achadas.length === 1 && PELICULA.test(ng))) { await passarParaHumano(env, tel, textoCliente, enviar); return; } }
     if (fora && !/abrirmos/i.test(resposta)) resposta += fim;
   }
   // Pediu varias pecas ("as telas e a bateria") e so uma foi anotada: avisa que o atendente confirma o resto
