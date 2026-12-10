@@ -855,6 +855,13 @@ function arrumarPedido(tx) {
     .map((l) => l.replace(/^(Pedido anotado:)\s*(.+?)\s*-\s*(R\$ [\d.,]+)\.?\s*$/i, (m, a, b, c) => a + " *" + b.replace(/\*/g, "").trim() + "* - " + c))
     .join("\n");
 }
+// Cliente pediu VIVID e sobraram 2+ linhas: fica a de modelo exato (a que nao junta outros modelos com "/"), ex. "NOTE 9 C/ARO PREMIUM VIVID" e nao "REDMI 9T/POCO M3/NOTE 9 4G ..." (Dr.Cell 10/12)
+function exatoPorVivid(cs, texto) {
+  if (!/(^| )VIVID( |$)/.test(normalizar(texto))) return null;
+  const nb = (l) => (normalizar(l.replace(/ - R\$ [\d.,]+$/, "")).replace(/[CS]\/ARO/g, "").match(/\//g) || []).length;
+  const mn = Math.min(...cs.map(nb)); const f = cs.filter((l) => nb(l) === mn);
+  return f.length === 1 && f.length < cs.length ? f[0].replace(/^- /, "") : null;
+}
 function candidatosPedido(hist, texto) {
   hist = hist.slice(-8);
   const listas = hist.filter((m) => m.role === "assistant" && typeof m.content === "string" && /- .+ - R\$ \d/.test(m.content));
@@ -907,6 +914,8 @@ async function anotarPorItem(env, tel, segs) {
     const a = acharPedido(h, sg);
     if (a) { const m = a.match(/^(.*) - (R\$ [\d.,]+)$/); partes.push("Pedido anotado: *" + (m ? m[1] : a) + "* - " + (m ? m[2] : "")); continue; }
     const cs = candidatosPedido(h, sg);
+    const ex = cs.length >= 2 ? exatoPorVivid(cs, sg) : null;
+    if (ex) { const m = ex.match(/^(.*) - (R\$ [\d.,]+)$/); partes.push("Pedido anotado: *" + (m ? m[1] : ex) + "* - " + (m ? m[2] : "")); continue; }
     if (cs.length >= 2) { partes.push("Pedido anotado! Um atendente já confirma qual delas:\n" + cs.join("\n")); continue; }
     let tx = ""; try { tx = String((await responder(env, tel, sg, INSTR_PEDIDO)).texto || ""); } catch (e) { console.log("erro: Claude falhou (pedido item)", e && e.message); }
     const linhas = tx.split("\n").map((l) => l.trim()).filter((l) => /R\$ \d/.test(l));
@@ -953,8 +962,9 @@ async function anotarPedido(env, tel, textoCliente, enviar) {
     await salvarHistorico(env, tel, hist);
   } else if (candidatosPedido(await lerHistorico(env, tel), textoCliente).length >= 2) {
     // 2+ linhas servem ("manda uma premium vivid", Dr.Cell 10/12): pergunta ao cliente qual, sem anotar nem pausar
-    perguntou = true;
-    resposta = "Qual delas você quer?\n" + candidatosPedido(await lerHistorico(env, tel), textoCliente).join("\n");
+    const cs1 = candidatosPedido(await lerHistorico(env, tel), textoCliente), ex1 = exatoPorVivid(cs1, textoCliente);
+    if (ex1) { const m = ex1.match(/^(.*) - (R\$ [\d.,]+)$/); resposta = "Pedido anotado: *" + (m ? m[1] : ex1) + "* - " + (m ? m[2] : "") + fim; }
+    else { perguntou = true; resposta = "Qual delas você quer?\n" + cs1.join("\n"); }
     const hist = await lerHistorico(env, tel);
     hist.push({ role: "user", content: textoCliente }, { role: "assistant", content: resposta });
     await salvarHistorico(env, tel, hist);
