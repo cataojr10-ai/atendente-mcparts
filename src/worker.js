@@ -814,6 +814,15 @@ function marcaBate(t, linha) {
 }
 // erro de digitacao comum: "incel" = INCELL
 function normEscolha(texto) { return normalizar(texto).replace(/[()]/g, " ").replace(/\s+/g, " ").trim().replace(/(^| )INCEL(?= |$)/g, "$1INCELL"); } // "(COM ARO)" entre parenteses tambem vale
+// Tira "Pedido anotado:" e "- " do comeco de uma linha que o Claude devolveu (10/12: saiu "Pedido anotado: *Pedido anotado: LENTE...*")
+function semPrefixoPedido(l) { return String(l).trim().replace(/^- /, "").replace(/^Pedido anotado:?\s*/i, "").trim(); }
+// "Manda 2 dessa de 105": a quantidade vai no pedido (10/12 Loja Do Celular: pediu 2 telas e anotou 1)
+function qtdPedido(texto) {
+  const m = normalizar(texto).match(/(^| )(MANDA|MANDE|TRAZ|TRAZER|SEPARA|SEPARAR|ENVIA|ENVIE|QUERO|PRECISO DE|PRECISO)( ME| PRA MIM| PARA MIM)? (\d{1,2}|DUAS|DOIS|TRES) (DESSAS?|DESSES?|TELAS?|BATERIAS?|DOCKS?|TAMPAS?|UNIDADES?|UN|PECAS?|DE)( |$)/);
+  if (!m) return "";
+  const n = ({ DUAS: 2, DOIS: 2, TRES: 3 })[m[4]] || parseInt(m[4], 10);
+  return n >= 2 && n <= 20 ? " (" + n + " unidades)" : "";
+}
 function acharPedido(hist, texto) {
   hist = hist.slice(-8); // so listas recentes
   const listas = hist.filter((m) => m.role === "assistant" && typeof m.content === "string" && /- .+ - R\$ \d/.test(m.content));
@@ -922,7 +931,7 @@ async function anotarPorItem(env, tel, segs) {
     const nt = normalizar(tx);
     const modelos = normalizar(sg).split(/[^A-Z0-9]+/).filter((w) => /[A-Z]/.test(w) && /\d/.test(w));
     if (linhas.length && !/NAO TEMOS/.test(nt) && modelos.every((w) => nt.includes(w))) {
-      partes.push(linhas.length === 1 ? arrumarPedido("Pedido anotado: " + linhas[0].replace(/^- /, "")) : "Pedido anotado! Um atendente já confirma qual delas:\n" + linhas.join("\n"));
+      partes.push(linhas.length === 1 ? arrumarPedido("Pedido anotado: " + semPrefixoPedido(linhas[0])) : "Pedido anotado! Um atendente já confirma qual delas:\n" + linhas.map(semPrefixoPedido).map((l) => "- " + l).join("\n"));
     } else partes.push("Pedido anotado: *" + sg.replace(/\s+/g, " ").slice(0, 100) + "*\n(um atendente confirma)");
   }
   return partes.join("\n");
@@ -956,7 +965,7 @@ async function anotarPedido(env, tel, textoCliente, enviar) {
     await salvarHistorico(env, tel, hist);
   } else if (achou) {
     const m = achou.match(/^(.*) - (R\$ [\d.,]+)$/);
-    resposta = "Pedido anotado: *" + (m ? m[1] : achou) + "* - " + (m ? m[2] : "") + fim;
+    resposta = "Pedido anotado: *" + (m ? m[1] : achou) + "* - " + (m ? m[2] : "") + qtdPedido(textoCliente) + fim;
     const hist = await lerHistorico(env, tel);
     hist.push({ role: "user", content: textoCliente }, { role: "assistant", content: resposta });
     await salvarHistorico(env, tel, hist);
@@ -973,9 +982,11 @@ async function anotarPedido(env, tel, textoCliente, enviar) {
     const tx = String(r.texto || "");
     const linhas = tx.split("\n").map((l) => l.trim()).filter((l) => /R\$ \d/.test(l));
     if (/pedido anotado/i.test(tx)) resposta = arrumarPedido(tx.split("\n").map((l) => l.trim()).filter((l) => /pedido anotado|R\$ \d/i.test(l)).join("\n"));
+    else if (linhas.length === 1) resposta = arrumarPedido("Pedido anotado: " + semPrefixoPedido(linhas[0])); // so 1 opcao: anota direto, sem "qual delas" (10/12 Conecta: Moto E7 Power c/aro)
     else if (linhas.length) resposta = "Pedido anotado! Um atendente já confirma qual delas:\n" + linhas.join("\n");
     else { const cs = candidatosPedido(await lerHistorico(env, tel), textoCliente); resposta = cs.length ? "Pedido anotado! Um atendente já confirma qual delas:\n" + cs.join("\n") : /n[ãa]o temos/i.test(tx) ? tx : (pedidoGenerico = true, "Pedido anotado: *" + String(textoCliente).replace(/\s*\n+\s*/g, " / ").slice(0, 100) + "*\nUm atendente já confirma 😊"); }
     // texto que nao e peca ("Consegue trazer?", "manda uma pelicula do G23 / junto da outra"): nao anota o texto do cliente, so chama o atendente (09/12 Igor ...1602, ...9681)
+    if (pedidoGenerico && /🎤/.test(textoCliente)) { await passarParaHumano(env, tel, textoCliente, enviar); return; } // audio sem peca identificada: nao anota a transcricao inteira como "peca" (10/12 Conecta ...2448, tela G35 sem aro)
     if (pedidoGenerico) { const ng = normalizar(textoCliente); const achadas = PECAS_TXT.filter(([re]) => re.test(ng)); if (!achadas.length || (achadas.length === 1 && PELICULA.test(ng))) { await passarParaHumano(env, tel, textoCliente, enviar); return; } }
     if (fora && !/abrirmos/i.test(resposta)) resposta += fim;
   }
