@@ -922,6 +922,7 @@ async function anotarPedido(env, tel, textoCliente, enviar) {
   const fora = foraDoHorarioLoja();
   const fim = fora ? "\n\nAssim que abrirmos, um atendente confirma e já separa 😊" : "";
   let resposta = "";
+  let perguntou = false;
   let pedidoGenerico = false; // anotou o texto do cliente sem achar a peca na lista (05/12 "tela g53 sem aro": so existe c/aro)
   const segsMulti = segmentosPedido(textoCliente);
   const achou = segsMulti.length >= 2 ? null : acharPedido(await lerHistorico(env, tel), textoCliente);
@@ -951,7 +952,9 @@ async function anotarPedido(env, tel, textoCliente, enviar) {
     hist.push({ role: "user", content: textoCliente }, { role: "assistant", content: resposta });
     await salvarHistorico(env, tel, hist);
   } else if (candidatosPedido(await lerHistorico(env, tel), textoCliente).length >= 2) {
-    resposta = "Pedido anotado! Um atendente já confirma qual delas:\n" + candidatosPedido(await lerHistorico(env, tel), textoCliente).join("\n") + fim;
+    // 2+ linhas servem ("manda uma premium vivid", Dr.Cell 10/12): pergunta ao cliente qual, sem anotar nem pausar
+    perguntou = true;
+    resposta = "Qual delas você quer?\n" + candidatosPedido(await lerHistorico(env, tel), textoCliente).join("\n");
     const hist = await lerHistorico(env, tel);
     hist.push({ role: "user", content: textoCliente }, { role: "assistant", content: resposta });
     await salvarHistorico(env, tel, hist);
@@ -978,6 +981,7 @@ async function anotarPedido(env, tel, textoCliente, enviar) {
       const k = resposta.indexOf("\n\nAssim que abrirmos");
       resposta = k >= 0 ? resposta.slice(0, k) + extra + resposta.slice(k) : resposta + extra;
     } }
+  if (perguntou) { await enviar(env, tel, resposta); await registrar(env, tel, "robo", resposta); return; }
   await enviar(env, tel, "🔴 " + resposta);
   await registrar(env, tel, "robo", resposta);
   await pausar(env, tel, "pedido");
