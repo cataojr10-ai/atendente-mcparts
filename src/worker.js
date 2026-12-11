@@ -871,6 +871,16 @@ function exatoPorVivid(cs, texto) {
   const mn = Math.min(...cs.map(nb)); const f = cs.filter((l) => nb(l) === mn);
   return f.length === 1 && f.length < cs.length ? f[0].replace(/^- /, "") : null;
 }
+// Mensagem de pedido que cita um produto que não aparece na última lista (e sem modelo, número ou peça conhecida)
+const PALAVRAS_PEDIDO = new Set("UM UMA UNS UMAS DOIS DUAS TRES PRA PARA PRO ME ELA ELE ESSA ESSE ESSAS ESSES DESSA DESSE AQUI AGORA HOJE JA TAMBEM MESMO MESMA MAIS BOM DIA TARDE NOITE OI OLA SEM COM ARO FAVOR POR OBRIGADO OBRIGADA POSSO PODE PODERIA PODIA ALI VOU QUERO LEVAR SEPARA SEPARAR SEPARE TRAZ TRAZER TRAGA MANDA MANDE MANDAR ENVIA ENVIE ENVIAR FECHA FECHADO FICO FICAR SER DEPOIS AMANHA LOGO RAPIDO RAPIDINHO TUDO BEM CERTO BELEZA VALEU SIM OK OKAY JUNTO OUTRA OUTRO LOJA PEDIDO PECA PECAS PREMIUM VIVID INCELL OLED ORIGINAL DIAMONDS CHINA".split(" "));
+function produtoForaDaLista(junto, hist) {
+  const t = normalizar(junto);
+  if (/\d/.test(t) || PECAS_TXT.some(([re]) => re.test(t))) return false;
+  const ult = hist.slice(-8).filter((m) => m.role === "assistant" && typeof m.content === "string" && /- .+ - R\$ \d/.test(m.content)).pop();
+  const lista = ult ? normalizar(ult.content) : "";
+  const desconhecidas = t.split(/[^A-Z]+/).filter((w) => w.length >= 5 && !PALAVRAS_PEDIDO.has(w) && !palavraInteira(lista, w));
+  return desconhecidas.length > 0;
+}
 function candidatosPedido(hist, texto) {
   hist = hist.slice(-8);
   const listas = hist.filter((m) => m.role === "assistant" && typeof m.content === "string" && /- .+ - R\$ \d/.test(m.content));
@@ -1178,7 +1188,10 @@ async function mensagemDoCliente(env, tel, texto, enviar) {
   if (ehPedido) {
     const hl = await lerHistorico(env, tel);
     const temLista = hl.slice(-8).some((m) => m.role === "assistant" && typeof m.content === "string" && /- .+ - R\$ \d/.test(m.content));
-    if (!temLista) {
+    // "Traz um pacotinho de lâmina" (11/12 Igor …1602): produto novo que não está na lista pendente (era a de ontem, iPhone 13).
+    // Não é escolha da lista: sai do fluxo de pedido e o Claude consulta o estoque do produto (ou chama o atendente).
+    if (temLista && produtoForaDaLista(junto, hl)) ehPedido = false;
+    if (ehPedido && !temLista) {
       const temNum = /\d/.test(junto);
       if (!temNum && FALA_DE_PECA.test(junto)) { // pediu a peca sem dizer o modelo: pergunta
         await env.MEMORIA.delete("pend:" + tel);
