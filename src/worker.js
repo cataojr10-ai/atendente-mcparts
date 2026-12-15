@@ -962,7 +962,7 @@ async function anotarPedido(env, tel, textoCliente, enviar) {
   const histTxt = (await lerHistorico(env, tel)).slice(-8).map((m) => String(m.content || "")).join("\n");
   if (segsMulti.length < 2 && !achou && numsSoltos.length && semModelo && PECAS_TXT.some(([re]) => re.test(ntxt)) && numsSoltos.every((n) => !new RegExp("R\\$ " + n + ",").test(histTxt))) {
     const resp0 = "Pedido anotado! Um atendente já confirma qual é o modelo 😊" + fim;
-    await enviar(env, tel, "🔴 " + resp0);
+    await enviar(env, tel, MARCA + " " + resp0);
     await registrar(env, tel, "robo", resp0);
     await pausar(env, tel, "pedido");
     await estado(env, tel, { aguardando: 1, motivo: ("Pedido (modelo incerto): " + textoCliente).slice(0, 120), pausa_ate: Date.now() + PAUSA_TTL * 1000 });
@@ -1013,7 +1013,7 @@ async function anotarPedido(env, tel, textoCliente, enviar) {
       resposta = k >= 0 ? resposta.slice(0, k) + extra + resposta.slice(k) : resposta + extra;
     } }
   if (perguntou) { await enviar(env, tel, resposta); await registrar(env, tel, "robo", resposta); return; }
-  await enviar(env, tel, "🔴 " + resposta);
+  await enviar(env, tel, MARCA + " " + resposta);
   await registrar(env, tel, "robo", resposta);
   await pausar(env, tel, "pedido");
   await estado(env, tel, { aguardando: 1, motivo: ("Pedido: " + textoCliente).slice(0, 120), pausa_ate: Date.now() + PAUSA_TTL * 1000 });
@@ -1104,10 +1104,13 @@ async function ehComprovante(env, tel, texto, anexo) {
   } catch (e) { return false; }
 }
 
+// Marca de "chamei o atendente": 🔸 (laranja, menor que o 🔴 antigo; troca pedida em 15/12). Mensagens antigas com 🔴 continuam reconhecidas.
+const MARCA = "🔸";
+
 // So a bolinha: quando o robo chama o atendente, nao manda "Ok" escrito (05/12, usuario pediu). Tira "Ok" solto no fim.
 function bolinha(resp) {
   const r = String(resp || "").replace(/(^|\n|[!.?😊]\s+)[ \t]*Ok[.!]?[ \t]*$/i, "$1").trim();
-  return r ? "🔴 " + r : "🔴";
+  return r ? MARCA + " " + r : MARCA;
 }
 
 async function passarParaHumano(env, tel, textoCliente, enviar, respPronta) {
@@ -1116,7 +1119,7 @@ async function passarParaHumano(env, tel, textoCliente, enviar, respPronta) {
   hist.push({ role: "user", content: textoCliente }, { role: "assistant", content: resp });
   await salvarHistorico(env, tel, hist);
   await enviar(env, tel, bolinha(resp));
-  await registrar(env, tel, "robo", bolinha(resp).replace(/^🔴\s*/, "") || "🔴");
+  await registrar(env, tel, "robo", bolinha(resp).replace(/^🔸\s*/u, "") || MARCA);
   await pausar(env, tel, "humano");
   await estado(env, tel, { aguardando: 1, motivo: textoCliente.slice(0, 120), pausa_ate: Date.now() + PAUSA_TTL * 1000 });
 }
@@ -1346,15 +1349,15 @@ async function mensagemDoCliente(env, tel, texto, enviar) {
   { const ultR = [...histAntes].reverse().find((m) => m.role === "assistant" && typeof m.content === "string" && !m.loja); // msg da loja nao conta como "resposta repetida" (01/12 Lopezzk TELA A32)
     const ultAssist = [...histAntes].reverse().find((m) => m.role === "assistant" && typeof m.content === "string");
     if (!chamouHumano && ultR && ultAssist === ultR && normalizar(ultR.content) === normalizar(resp2) && /R\$ \d/.test(resp2)) {
-      await enviar(env, tel, "🔴"); await registrar(env, tel, "robo", "🔴");
-      const hh = await lerHistorico(env, tel); if (hh.length) { hh[hh.length - 1] = { role: "assistant", content: "🔴" }; await salvarHistorico(env, tel, hh); }
+      await enviar(env, tel, MARCA); await registrar(env, tel, "robo", MARCA);
+      const hh = await lerHistorico(env, tel); if (hh.length) { hh[hh.length - 1] = { role: "assistant", content: MARCA }; await salvarHistorico(env, tel, hh); }
       await pausar(env, tel); await estado(env, tel, { aguardando: 1, motivo: "Repetiu a pergunta: " + textoTodo.slice(0, 100), pausa_ate: Date.now() + PAUSA_TTL * 1000 });
       return;
     } }
   // resposta so "Ok" sem ter chamado o atendente: trata como chamada (so a bolinha)
   if (!chamouHumano && /^Ok[.!]?$/i.test(resp2.trim())) { chamouHumano = true; motivo = motivo || textoTodo.slice(0, 120); }
   await enviar(env, tel, chamouHumano ? bolinha(resp2) : resp2);
-  await registrar(env, tel, "robo", chamouHumano ? (bolinha(resp2).replace(/^🔴\s*/, "") || "🔴") : resp2);
+  await registrar(env, tel, "robo", chamouHumano ? (bolinha(resp2).replace(/^🔸\s*/u, "") || MARCA) : resp2);
   if (chamouHumano) {
     await pausar(env, tel, "humano");
     await estado(env, tel, { aguardando: 1, motivo, pausa_ate: Date.now() + PAUSA_TTL * 1000 });
@@ -1401,7 +1404,7 @@ async function mensagemDoGrupo(env, grupo, nomeGrupo, remetente, nomeRemetente, 
     const chave = "grupo:" + String(grupo).replace(/[^0-9a-zA-Z]/g, "").slice(0, 24) + ":" + String(remetente || "x").replace(/[^0-9]/g, "").slice(-13);
     const extra = "(Instrução do sistema: esta mensagem veio de um GRUPO de WhatsApp de pedidos, não de uma conversa privada. Responda SOMENTE se ela perguntar o preço ou se tem uma peça com o modelo claro (inclui 'conector X tem?' e mensagem curta tipo 'e display A30', que é continuação da pergunta de preço): consulte o estoque e responda curto, no formato de sempre (opções com preço, ou 'não temos no momento'). Se não for pergunta de preço de peça, se faltar o modelo, se for conversa entre pessoas do grupo ou se precisar de atendente, responda exatamente: SEM_RESPOSTA. Nunca chame o atendente, não anote pedido e não faça perguntas.)";
     const rr = await responder(env, chave, texto, extra);
-    const resp = String((rr && rr.texto) || "").replace(/🔴\s*/g, "").trim();
+    const resp = String((rr && rr.texto) || "").replace(/[🔴🔸]\s*/gu, "").trim();
     if (!rr || rr.chamouHumano || !resp || SEM_RESPOSTA_GRUPO.test(normalizar(resp)) || !/R\$ ?\d|NAO TEMOS/.test(normalizar(resp))) { console.log("grupo: sem resposta"); return; }
     const nome = "👥 " + String(nomeGrupo || "Grupo").slice(0, 40) + (nomeRemetente ? " · " + String(nomeRemetente).slice(0, 30) : "");
     await registrar(env, chave, "cliente", texto, { nome });
