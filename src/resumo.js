@@ -116,7 +116,7 @@ export async function resumoDoDia(env, dia) {
           if (r.insistiu_apos_nao_temos.casos.length < MAX_CASOS) r.insistiu_apos_nao_temos.casos.push({ tel: fim4, hora: hm(x.em), pediu: corta(L[i - 2] && L[i - 2].de === "cliente" ? L[i - 2].texto : "", 50), insistiu: corta(x.texto, 50), resposta: resp ? corta(resp.texto, 50) : "(nenhuma)" });
         }
       } else if (x.de === "robo") {
-        const ok = x.texto.trim() === "Ok" || x.texto.trim() === "🔴" || /^Recebemos sua mensagem! Assim que abrirmos/.test(x.texto) || /^Recebemos seu comprovante/.test(x.texto);
+        const ok = x.texto.trim() === "Ok" || /^[🔴🔸]$/u.test(x.texto.trim()) || /^Recebemos sua mensagem! Assim que abrirmos/.test(x.texto) || /^Recebemos seu comprovante/.test(x.texto);
         if (R_PEDIDO_ROBO.test(n)) { r.passagens_atendente.total++; r.passagens_atendente.pedidos_anotados++; motivos["pedido"] = (motivos["pedido"] || 0) + 1; }
         else if (ok) {
           const q = L[i - 1] && L[i - 1].de === "cliente" ? L[i - 1].texto : "";
@@ -160,7 +160,7 @@ export function resumoEmTexto(r) {
   r.listas_sem_resposta.casos.forEach((c) => o.push("  - " + c.hora + " …" + c.tel + " (" + c.linhas + " linhas)" + (c.bloqueado ? " [bloq]" : "")));
   o.push("Insistiu após 'não temos': " + r.insistiu_apos_nao_temos.total + " (calado: " + r.insistiu_apos_nao_temos.ficou_calado + ")");
   r.insistiu_apos_nao_temos.casos.forEach((c) => o.push("  - " + c.hora + " …" + c.tel + " pediu '" + c.pediu + "' insistiu '" + c.insistiu + "' → " + c.resposta));
-  o.push("🔴 Atendente: " + r.passagens_atendente.total + " [" + r.passagens_atendente.por_motivo.join(", ") + "]");
+  o.push("🔸 Atendente: " + r.passagens_atendente.total + " [" + r.passagens_atendente.por_motivo.join(", ") + "]");
   r.passagens_atendente.casos.forEach((c) => o.push("  - " + c.hora + " …" + c.tel + " " + c.motivo + ": " + c.cliente));
   o.push("Comprovantes: " + r.comprovantes.total + " (agradecidos: " + r.comprovantes.agradecidos + ") · capinha: " + r.capinha.total + " · película: " + r.pelicula.total);
   o.push("Áudios não entendidos: " + r.audios.nao_entendidos);
