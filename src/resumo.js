@@ -18,7 +18,7 @@ function hm(ms) {
 function dataSP(ms) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms));
 }
-// Mesmo horario do robo: seg-sex 9h-18h, sabado 8h30-13h, domingo e dias fechados = fora
+// Mesmo horario do robo: seg-sex 9h-18h, sabado 8h30-12h, domingo e dias fechados = fora
 function foraDoHorario(ms, fechados) {
   if (fechados.has(dataSP(ms))) return true;
   const p = new Intl.DateTimeFormat("en-US", { timeZone: "America/Sao_Paulo", weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(new Date(ms));
@@ -26,7 +26,7 @@ function foraDoHorario(ms, fechados) {
   const dia = pega("weekday");
   const min = (parseInt(pega("hour"), 10) % 24) * 60 + parseInt(pega("minute"), 10);
   if (dia === "Sun") return true;
-  if (dia === "Sat") return min < 8 * 60 + 30 || min >= 13 * 60;
+  if (dia === "Sat") return min < 8 * 60 + 30 || min >= 12 * 60;
   return min < 9 * 60 || min >= 18 * 60;
 }
 

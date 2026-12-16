@@ -42,7 +42,7 @@ SOBRE A LOJA
 - Atendemos somente lojistas e técnicos de assistência. Não pergunte se o cliente é lojista ou técnico. Se a pessoa disser que é consumidor final ou que quer a peça para uso próprio, explique com educação que trabalhamos só com lojistas e técnicos.
 - Não fazemos instalação, vendemos apenas as peças.
 - Endereço: Avenida 1º de Junho, 470, Centro, Divinópolis - MG. Retirada no local.
-- Horário: segunda a sexta 9h às 18h; sábado 8h30 às 13h (Brasília). Fora desse horário responda só preço e disponibilidade das peças e avise: "No momento estamos fora do horário de atendimento. Atendemos de segunda a sexta, das 9h às 18h, e sábado, das 8h30 às 13h. Assim que abrirmos, respondemos suas outras dúvidas." Não responda outras perguntas fora do horário.
+- Horário: segunda a sexta 9h às 18h; sábado 8h30 às 12h (Brasília). Fora desse horário responda só preço e disponibilidade das peças e avise: "No momento estamos fora do horário de atendimento. Atendemos de segunda a sexta, das 9h às 18h, e sábado, das 8h30 às 12h. Assim que abrirmos, respondemos suas outras dúvidas." Não responda outras perguntas fora do horário.
 - Mostre só o modelo exato pedido: pediu Note 13, não mande Note 13 Pro nem Pro Plus; pediu A10, não mande A10S.
 - Entrega: área central de Divinópolis e alguns bairros, no mesmo dia, sem taxa. Se perguntarem do bairro, peça o bairro e diga que um atendente confirma.
 - Pagamento: somente Pix ou dinheiro.
@@ -1135,7 +1135,7 @@ function proximaAbertura(agora = new Date(), desloc = 0) {
     const { dia, min } = minutoSP(d);
     if (dia === "Sun") continue;
     const abre = dia === "Sat" ? 8 * 60 + 30 : 9 * 60;
-    const fecha = dia === "Sat" ? 13 * 60 : 18 * 60;
+    const fecha = dia === "Sat" ? 12 * 60 : 18 * 60;
     if (i + desloc === 0) { if (min >= abre && min < fecha) return null; if (min >= fecha) continue; }
     const nome = i + desloc === 0 ? "hoje" : i + desloc === 1 ? "amanhã" : new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", weekday: "long" }).format(d).replace("-feira", "");
     return nome + " às " + (dia === "Sat" ? "8h30" : "9h");
@@ -1175,7 +1175,7 @@ function foraDoHorarioLoja(agora = new Date()) {
   const dia = pega("weekday");
   const min = (parseInt(pega("hour"), 10) % 24) * 60 + parseInt(pega("minute"), 10);
   if (dia === "Sun") return true;
-  if (dia === "Sat") return min < 8 * 60 + 30 || min >= 13 * 60;
+  if (dia === "Sat") return min < 8 * 60 + 30 || min >= 12 * 60;
   return min < 9 * 60 || min >= 18 * 60;
 }
 

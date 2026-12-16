@@ -31,7 +31,7 @@ function folgaParaFechar(f, agora) {
   const p = new Intl.DateTimeFormat("en-US", { timeZone: "America/Sao_Paulo", weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(agora);
   const pega = (t) => (p.find((x) => x.type === t) || {}).value;
   const min = (parseInt(pega("hour"), 10) % 24) * 60 + parseInt(pega("minute"), 10);
-  const fecha = pega("weekday") === "Sat" ? 13 * 60 : 18 * 60;
+  const fecha = pega("weekday") === "Sat" ? 12 * 60 : 18 * 60;
   return fecha - min;
 }
 
