@@ -54,6 +54,7 @@ CONSULTA DE ESTOQUE (REGRA PRINCIPAL)
 - Se o cliente mandar só o modelo do celular, entenda que ele quer a tela (tipo "tela").
 - Se o cliente pedir uma peça sem dizer o modelo (ex.: "lente da câmera", "bateria"), pergunte só "Qual o modelo do celular?". Quando ele responder o modelo, consulte a peça que ele pediu antes, não a tela.
 - Se o cliente diz "tela não" ou "não quero tela", ele NÃO quer tela: ignore e responda só o que ele quer (ex.: "Tela 11 pro / Tela não / Bateria 11 pro" = só a bateria do iPhone 11 Pro).
+- Nunca explique ao cliente como você buscou ou o que aparece no estoque (ex.: "só o X aparece no estoque, então mostro apenas essa opção"): mostre só as opções, sem comentário sobre a busca.
 - "(MAX)" entre parênteses no nome de uma bateria é a marca/qualidade, não o modelo Pro Max: "BATERIA IPHONE 11 PRO (MAX)" serve para quem pediu bateria do iPhone 11 Pro.
 - "Doc", "dock" e "dok" são o conector de carga (tipo conector), nunca a tela: "doc s20 fe" = dock do S20 FE, mesmo que a pergunta anterior tenha sido tela.
 - "Flex dock", "flex da dock" e "flex do doc" também são o conector de carga (tipo conector), nunca o sensor flex.
@@ -351,6 +352,24 @@ async function buscarEstoqueBase(busca, tipo, env) {
       const bR = normalizar(busca).replace(/(^| )REDMI(?= |$)/g, " ").replace(/\s+/g, " ").trim();
       if (bR && /\d/.test(bR)) { try { const jR = await consultaPonte(bR); if (jR.disponivel) j = jR; } catch (e) {} }
     }
+    // "poco m4 pro 5g": o cadastro e "NOTE 11 5G/M4 PRO 5G" (sem a marca POCO); tira POCO e tenta de novo (15/12 Rafael ...8047)
+    if (!j.disponivel && /(^| )POCO( |$)/.test(normalizar(busca))) {
+      const bP = normalizar(busca).replace(/(^| )POCO(?= |$)/g, " ").replace(/\s+/g, " ").trim();
+      if (bP && /\d/.test(bP)) { try { const jP = await consultaPonte(bP); if (jP.disponivel) j = jP; } catch (e) {} }
+    }
+    // "note 60x": o cadastro e "NOTE 60XX" (15/12 Dr.Cell)
+    if (!j.disponivel && /(^| )[A-Z]*\d{2}X( |$)/.test(normalizar(busca))) {
+      const bX = normalizar(busca).replace(/(^| )([A-Z]*\d{2})X(?= |$)/g, "$1$2XX");
+      try { const jX = await consultaPonte(bX); if (jX.disponivel) j = jX; } catch (e) {}
+    }
+    // "flex ponte" / "flex sub": no cadastro e "FLEX XIAOMI (SUB) POCO X3" (15/12 Igor ...1602)
+    if (!j.disponivel && /(^| )(PONTE|SUB)( |$)/.test(ctx + " " + normalizar(busca))) {
+      const mS = (ctx + " " + normalizar(busca)).replace(/(^| )(FLEX|PONTE|SUB|PLACA|DE|DA|DO|TEM|TELA)(?= |$)/g, " ").replace(/\s+/g, " ").trim();
+      const bm = normalizar(busca).replace(/(^| )(FLEX|PONTE|SUB|PLACA)(?= |$)/g, " ").replace(/\s+/g, " ").trim() || mS;
+      for (const alt of ["SUB " + bm, "FLEX " + bm]) {
+        try { const jS = await consultaPonte(alt); const so = (jS.opcoes || []).filter((o) => /(^|[^A-Z])SUB([^A-Z]|$)/.test(normalizar(o))); if (jS.disponivel && so.length) { j = jS; j.opcoes = so; break; } } catch (e) {}
+      }
+    }
     // codigo de bateria Samsung com B na frente ("BG530" = EB-BG530; no cadastro "G530"): 03/12 Ponto Do Cartao
     if (!j.disponivel && /(^| )B(G\d{3,4}[A-Z]?)( |$)/.test(normalizar(busca))) {
       const bB = normalizar(busca).replace(/(^| )B(G\d{3,4}[A-Z]?)(?= |$)/g, "$1$2");
@@ -528,7 +547,16 @@ async function estaPausado(env, tel, texto) {
   const v = await env.MEMORIA.get("pausa:" + tel);
   if (v === null) return false;
   if (v === "pedido" && texto) { const n = normalizar(texto); if (PEDIDO.test(n) || FALA_DE_PECA.test(n) || /(^|[^A-Z])(NOTE|IPHONE|SAM|MOTO|REDMI|POCO|REALME|INFINIX|LG)([^A-Z]|$)|[A-Z]\d|\d[A-Z]/.test(n)) return false; }
-  // Pausa do proprio robo (🔴): se o cliente volta pedindo outra peca COM modelo antes da loja responder, o robo responde (02/12 Kingcell: "Pagamento separado" pausou 12h e 2 baterias ficaram sem resposta)
+  // Pausa do proprio robo: o cliente escolhe pelo PRECO de uma lista recente ("Manda uma de 125 vivid"): e pedido, o robo anota (15/12 Marcellus ...5722 ficou sem resposta)
+  if (v === "humano" && texto) {
+    const n = normalizar(texto);
+    const pm = n.match(/(^|[^A-Z0-9])(\d{2,4})(?=[^A-Z0-9]|$)/);
+    if (pm && PEDIDO.test(n) && !PARA_HUMANO.test(n) && !/\[FOTO\]/.test(n)) {
+      const h8 = (await lerHistorico(env, tel)).slice(-8).filter((m) => m.role === "assistant" && typeof m.content === "string").map((m) => m.content).join("\n");
+      if (new RegExp("R\\$ " + pm[2] + ",").test(h8)) return false;
+    }
+  }
+  // Pausa do proprio robo (🔸): se o cliente volta pedindo outra peca COM modelo antes da loja responder, o robo responde (02/12 Kingcell: "Pagamento separado" pausou 12h e 2 baterias ficaram sem resposta)
   if (v === "humano" && texto) {
     const n = normalizar(texto);
     const modelo = n.split(/[^A-Z0-9]+/).some((w) => /[A-Z]/.test(w) && /\d/.test(w)) || /(^|[^A-Z])(IPHONE|NOTE|MOTO|REDMI|POCO|SAM|REALME|INFINIX)([^A-Z]|$)/.test(n);
@@ -539,9 +567,18 @@ async function estaPausado(env, tel, texto) {
     const modelo = n.split(/[^A-Z0-9]+/).some((w) => /[A-Z]/.test(w) && /\d/.test(w)) || /(^|[^A-Z])(IPHONE|NOTE|MOTO|REDMI|POCO|SAM|REALME|INFINIX)([^A-Z]|$)/.test(n);
     if (FALA_DE_PECA.test(n) && modelo && (/\?/.test(texto) || /(^|[^A-Z])TEM([^A-Z]|$)/.test(n) || PERGUNTA_VALOR.test(n)) && !PARA_HUMANO.test(n) && !FALA_COMPROVANTE.test(n.replace(/[^A-Z0-9 ]/g, " ").replace(/\s+/g, " ")) && !/\[FOTO\]/.test(n)) return false;
   }
+  // Pausa da loja (conversa solta, sem preco): troca/defeito ou recibo de pagamento passam a chamar o atendente em vez de ficar calado (15/12: Marcellus ...5722 "tela congelando" e Igor ...1602 recibo ficaram sem resposta)
+  if (typeof v === "string" && v.startsWith("loja:") && texto) {
+    const min = (Date.now() - parseInt(v.slice(5), 10)) / 60000;
+    const n = normalizar(texto);
+    if (min >= 5 && /RECIBO\.INFINITEPAY|INFINITEPAY\.IO\/STATEMENTS/.test(n)) return false;
+    if (min >= 10 && DEFEITO_TROCA.test(n)) return false;
+  }
   console.log("pausado: robo calado", tel, v);
   return true;
 }
+// Troca/defeito: cliente avisando de peca com problema (15/12 "tela congelando" nao tinha a palavra "troca")
+const DEFEITO_TROCA = /(^|[^A-Z])(TROCA|TROCAR|DEFEITO|DEVOLU[A-Z]*|CONGELA(NDO|U)?|TRAVA(NDO|U)|NAO SEGURA|NAO CARREGA|NAO FUNCIONA|NAO LIGA|TOQUE (FANTASMA|INTERMITENTE)|SEM TOQUE|NAO DEU TOUCH)([^A-Z]|$)/;
 async function pausar(env, tel, tipo) {
   await env.MEMORIA.put("pausa:" + tel, tipo || "1", { expirationTtl: PAUSA_TTL });
 }
@@ -736,7 +773,7 @@ const PERGUNTA_VALOR = /(^|[^A-Z])(VALOR|VALORES|PRECO|PRECOS|QUANTO|QTO|QNTO|OR
 const ESPERA_MS = 12000; // junta mensagens seguidas do cliente numa resposta so
 
 // Assuntos que vao direto para o atendente (pedido, troca, defeito, entrega)
-const PARA_HUMANO = /(^|[^A-Z])(TROCA|TROCAR|DEFEITO|DEVOLU[A-Z]*|DEVOLVER|APAGOU|APAGADA|APAGADO|QUEIMOU|QUEIMADA|QUEIMADO|NAO LIGA|NAO GERA|ERRADA|ERRADO|MANDOU|MANDARAM|ENVIOU|SAIU|CHEGOU|CADE|AGUARDO|JA FOI|FERIADO|VAI ABRIR|VAO ABRIR|VAI FUNCIONAR|VAO FUNCIONAR|VAO ATENDER|VAI ATENDER|AMANHA (VOCES |VCS |VC )?(ABRE|ABREM|ATENDE|ATENDEM|FUNCIONA)|(SEGUNDA|TERCA|QUARTA|QUINTA|SEXTA|SABADO|DOMINGO|AMANHA)( E [A-Z]+)? (ABRE|ABREM|ATENDE|ATENDEM|FUNCIONA)|NAO QUERO IA|ESSA IA|ESSE ROBO|ROBO|ROBOZINHO|FALAR COM ATENDENTE|FALAR COM ALGUEM|FALAR COM UMA PESSOA|ATENDENTE HUMANO|PESSOA DE VERDADE|DESATIVA|PIX|CHAVE PIX|QUAL CHAVE|QUAL A CHAVE|COMPROVANTE|PAGUEI|PAGAR|PAGAMENTO|BOLETO|DEVENDO|DEVO|DANDO ERRO|NAO ME RESPONDEU|NAO RESPONDEU|NAO ME RESPONDE|SEM RESPOSTA|OLHA (AI|AE|DIREITO|DIREITINHO|DE NOVO|NOVAMENTE|MELHOR|BEM)|CONFERE (AI|AE|DIREITO|DE NOVO|NOVAMENTE)|VERIFICA (AI|AE|DIREITO|DE NOVO|NOVAMENTE)|TEM SIM|TINHA SIM|(TA|ESTA|TAH) VINDO|JA VEM|VAI VIR|CREDITO|DE VOLTA|FECHAMENTO|TENHO ABERTO|EM ABERTO)([^A-Z]|$)/;
+const PARA_HUMANO = /(^|[^A-Z])(TROCA|TROCAR|DEFEITO|CONGELANDO|CONGELOU|TRAVANDO|TRAVOU|NAO SEGURA CARGA|NAO CARREGA|TOQUE FANTASMA|TOQUE INTERMITENTE|DEVOLU[A-Z]*|DEVOLVER|APAGOU|APAGADA|APAGADO|QUEIMOU|QUEIMADA|QUEIMADO|NAO LIGA|NAO GERA|ERRADA|ERRADO|MANDOU|MANDARAM|ENVIOU|SAIU|CHEGOU|CADE|AGUARDO|JA FOI|FERIADO|VAI ABRIR|VAO ABRIR|VAI FUNCIONAR|VAO FUNCIONAR|VAO ATENDER|VAI ATENDER|AMANHA (VOCES |VCS |VC )?(ABRE|ABREM|ATENDE|ATENDEM|FUNCIONA)|(SEGUNDA|TERCA|QUARTA|QUINTA|SEXTA|SABADO|DOMINGO|AMANHA)( E [A-Z]+)? (ABRE|ABREM|ATENDE|ATENDEM|FUNCIONA)|NAO QUERO IA|ESSA IA|ESSE ROBO|ROBO|ROBOZINHO|FALAR COM ATENDENTE|FALAR COM ALGUEM|FALAR COM UMA PESSOA|ATENDENTE HUMANO|PESSOA DE VERDADE|DESATIVA|PIX|CHAVE PIX|QUAL CHAVE|QUAL A CHAVE|COMPROVANTE|PAGUEI|PAGAR|PAGAMENTO|BOLETO|DEVENDO|DEVO|DANDO ERRO|NAO ME RESPONDEU|NAO RESPONDEU|NAO ME RESPONDE|SEM RESPOSTA|OLHA (AI|AE|DIREITO|DIREITINHO|DE NOVO|NOVAMENTE|MELHOR|BEM)|CONFERE (AI|AE|DIREITO|DE NOVO|NOVAMENTE)|VERIFICA (AI|AE|DIREITO|DE NOVO|NOVAMENTE)|TEM SIM|TINHA SIM|(TA|ESTA|TAH) VINDO|JA VEM|VAI VIR|CREDITO|DE VOLTA|FECHAMENTO|TENHO ABERTO|EM ABERTO)([^A-Z]|$)/;
 // Cobranca curta ('Viu', 'E ai?') sozinha na mensagem = cliente esperando a loja (07/12 Matheus: 'Viu' recebeu 'nao temos' repetido)
 const COBRANCA_CURTA = /^(VIU|VIU\?|E AI|E AI\?|AI|ALO|OI\?|\?+)$/;
 // A loja nao vende capinha; pelicula vende junto com a tela (o atendente confere o modelo)
@@ -823,6 +860,53 @@ function qtdPedido(texto) {
   const n = ({ DUAS: 2, DOIS: 2, TRES: 3 })[m[4]] || parseInt(m[4], 10);
   return n >= 2 && n <= 20 ? " (" + n + " unidades)" : "";
 }
+// "70 / 85 / 75" (varios precos da lista, um por mensagem): cada preco vira um item (15/12 Smart Zone anotou so o ultimo)
+function acharVariosPrecos(hist, texto) {
+  const base = String(texto || "").split("\n(O cliente está respondendo")[0];
+  let ps = base.split(/\n+/).map((x) => normalizar(x).replace(/R\$|REAIS?/g, "").trim()).filter(Boolean);
+  if (ps.length === 1 && /^\d{2,4}( (E )?\d{2,4})+$/.test(ps[0])) ps = ps[0].split(/ (?:E )?/);
+  if (ps.length < 2 || !ps.every((x) => /^\d{2,4}(,\d{2})?$/.test(x))) return null;
+  const listas = hist.slice(-8).filter((m) => m.role === "assistant" && typeof m.content === "string" && /- .+ - R\$ \d/.test(m.content)).reverse();
+  const out = [];
+  for (const p of [...new Set(ps.map((x) => x.replace(/,\d{2}$/, "")))]) {
+    let achada = null;
+    for (const l of listas) {
+      const ls = l.content.split("\n").map((x) => x.trim()).filter((x) => /^- .+ - R\$ [\d.,]+$/.test(x) && new RegExp("R\\$ " + p + ",").test(x));
+      if (ls.length === 1) { achada = ls[0]; break; }
+      if (ls.length > 1) return null; // dois itens com o mesmo preco: o atendente confere
+    }
+    if (!achada) return null;
+    out.push(achada);
+  }
+  return out.length >= 2 ? out : null;
+}
+// Cliente pediu COM/SEM aro: o que nao bate com o pedido sai; se nada bate, avisa (15/12 Mtr Cell e Conecta)
+function aroPedido(texto) {
+  const t = normEscolha(String(texto || "").split("\n(O cliente está respondendo")[0]);
+  if (/(^| )(SEM ARO|S\/ARO)( |$)/.test(t)) return "S/ARO";
+  if (/(^| )(COM ARO|C\/ARO)( |$)/.test(t)) return "C/ARO";
+  return "";
+}
+function ajustarAro(resposta, textoCliente) {
+  const aro = aroPedido(textoCliente);
+  if (!aro) return resposta;
+  const outro = aro === "S/ARO" ? "C/ARO" : "S/ARO";
+  const ls = String(resposta).split("\n");
+  const idx = ls.map((l, i) => (/R\$ \d/.test(l) ? i : -1)).filter((i) => i >= 0);
+  if (!idx.length) return resposta;
+  const ruim = (l) => normalizar(l).includes(outro) && !normalizar(l).includes(aro);
+  if (!idx.some((i) => ruim(ls[i]))) return resposta;
+  const certas = idx.map((i) => ls[i]).filter((l) => !ruim(l));
+  const tail = ls.slice(idx[idx.length - 1] + 1).join("\n");
+  const nome = (l) => l.replace(/^Pedido anotado:\s*/i, "").replace(/^- /, "").replace(/\*/g, "").trim();
+  if (!certas.length) {
+    return "Não temos " + (aro === "S/ARO" ? "sem aro" : "com aro") + " dessa peça, só:\n" + idx.map((i) => "- " + nome(ls[i])).join("\n") + "\nUm atendente já confirma 😊" + (tail ? "\n" + tail : "");
+  }
+  const novo = certas.length === 1
+    ? "Pedido anotado: *" + (nome(certas[0]).match(/^(.*) - R\$ [\d.,]+$/) || [0, nome(certas[0])])[1] + "* - " + ((nome(certas[0]).match(/(R\$ [\d.,]+)$/) || [0, ""])[1])
+    : "Pedido anotado! Um atendente já confirma qual delas:\n" + certas.map((l) => "- " + nome(l)).join("\n");
+  return novo + (tail ? "\n" + tail : "");
+}
 function acharPedido(hist, texto) {
   hist = hist.slice(-8); // so listas recentes
   const listas = hist.filter((m) => m.role === "assistant" && typeof m.content === "string" && /- .+ - R\$ \d/.test(m.content));
@@ -846,7 +930,7 @@ function acharPedido(hist, texto) {
     if (!new RegExp("(^| )" + k.replace("/", "\\/") + "( |$)").test(t)) continue;
     const f = cand.filter((l) => N(l).includes(v));
     if (f.length) cand = f;
-    else if (k === "VIVID" || k === "INCELL" || k === "OLED") return null; // pediu a qualidade e a lista nao tem: nao chuta outra (09/12 Marcellus ...5722 "vivid oled" virou ORI CHINA); o Claude consulta
+    else if (k === "VIVID" || k === "INCELL" || k === "OLED" || /ARO/.test(v)) return null; // aro pedido que a lista nao tem (15/12 Mtr Cell: J4 Core c/aro anotou s/aro) // pediu a qualidade e a lista nao tem: nao chuta outra (09/12 Marcellus ...5722 "vivid oled" virou ORI CHINA); o Claude consulta
   }
   // pediu outro modelo (ex.: "manda tela do m12") que nao esta na linha: deixa para o Claude
   const modelos = t.split(/[^A-Z0-9]+/).filter((w) => /[A-Z]/.test(w) && /\d/.test(w));
@@ -953,14 +1037,15 @@ async function anotarPedido(env, tel, textoCliente, enviar) {
   let perguntou = false;
   let pedidoGenerico = false; // anotou o texto do cliente sem achar a peca na lista (05/12 "tela g53 sem aro": so existe c/aro)
   const segsMulti = segmentosPedido(textoCliente);
-  const achou = segsMulti.length >= 2 ? null : acharPedido(await lerHistorico(env, tel), textoCliente);
+  const variosPrecos = segsMulti.length >= 2 ? null : acharVariosPrecos(await lerHistorico(env, tel), textoCliente);
+  const achou = segsMulti.length >= 2 || variosPrecos ? null : acharPedido(await lerHistorico(env, tel), textoCliente);
   // Numero solto que nao e preco da lista nem modelo de iPhone ("bateria 98", audio mal entendido de "note 8"):
   // nao assume a ultima lista (era outro modelo). Anota e passa para o atendente conferir.
   const ntxt = normalizar(textoCliente);
   const numsSoltos = [...ntxt.matchAll(/(^|[^A-Z0-9])(\d{2,4})(?=[^A-Z0-9]|$)/g)].map((m) => parseInt(m[2], 10)).filter((n) => n >= 20);
   const semModelo = !ntxt.split(/[^A-Z0-9]+/).some((w) => /[A-Z]/.test(w) && /\d/.test(w));
   const histTxt = (await lerHistorico(env, tel)).slice(-8).map((m) => String(m.content || "")).join("\n");
-  if (segsMulti.length < 2 && !achou && numsSoltos.length && semModelo && PECAS_TXT.some(([re]) => re.test(ntxt)) && numsSoltos.every((n) => !new RegExp("R\\$ " + n + ",").test(histTxt))) {
+  if (segsMulti.length < 2 && !achou && !variosPrecos && numsSoltos.length && semModelo && PECAS_TXT.some(([re]) => re.test(ntxt)) && numsSoltos.every((n) => !new RegExp("R\\$ " + n + ",").test(histTxt))) {
     const resp0 = "Pedido anotado! Um atendente já confirma qual é o modelo 😊" + fim;
     await enviar(env, tel, MARCA + " " + resp0);
     await registrar(env, tel, "robo", resp0);
@@ -968,7 +1053,12 @@ async function anotarPedido(env, tel, textoCliente, enviar) {
     await estado(env, tel, { aguardando: 1, motivo: ("Pedido (modelo incerto): " + textoCliente).slice(0, 120), pausa_ate: Date.now() + PAUSA_TTL * 1000 });
     return;
   }
-  if (segsMulti.length >= 2) {
+  if (variosPrecos) {
+    resposta = variosPrecos.map((l) => { const m = semPrefixoPedido(l).match(/^(.*) - (R\$ [\d.,]+)$/); return "Pedido anotado: *" + (m ? m[1] : semPrefixoPedido(l)) + "* - " + (m ? m[2] : ""); }).join("\n") + fim;
+    const hist = await lerHistorico(env, tel);
+    hist.push({ role: "user", content: textoCliente }, { role: "assistant", content: resposta });
+    await salvarHistorico(env, tel, hist);
+  } else if (segsMulti.length >= 2) {
     resposta = (await anotarPorItem(env, tel, segsMulti)) + fim;
     const hist = await lerHistorico(env, tel);
     hist.push({ role: "user", content: textoCliente }, { role: "assistant", content: resposta });
@@ -1000,6 +1090,7 @@ async function anotarPedido(env, tel, textoCliente, enviar) {
     if (pedidoGenerico) { const ng = normalizar(textoCliente); const achadas = PECAS_TXT.filter(([re]) => re.test(ng)); if (!achadas.length || (achadas.length === 1 && PELICULA.test(ng))) { await passarParaHumano(env, tel, textoCliente, enviar); return; } }
     if (fora && !/abrirmos/i.test(resposta)) resposta += fim;
   }
+  if (!pedidoGenerico && !perguntou) { const r2 = ajustarAro(resposta, textoCliente); if (r2 !== resposta) { resposta = r2; if (fora && !/abrirmos/i.test(resposta)) resposta += fim; } }
   // Pediu varias pecas ("as telas e a bateria") e so uma foi anotada: avisa que o atendente confirma o resto
   { const nt = normalizar(textoCliente), nr = normalizar(resposta);
     const rot = [[/TAMPA/, "Tampa"], [/BATERIA/, "Bateria"], [/DOCK/, "Dock de carga"], [/FRONTAL/, "Tela"], [/PELICULA/, "Película"], [/LENTE/, "Lente"], [/CAMERA/, "Câmera"], [/AURICULAR/, "Auricular"]];
@@ -1093,6 +1184,7 @@ const MSG_COMPROVANTE = "Recebemos seu comprovante! Muito obrigado por ser nosso
 const FALA_COMPROVANTE = /(^|[^A-Z])(SEGUE O COMPROVANTE|SEGUE COMPROVANTE|COMPROVANTE (DE PAGAMENTO|DO PIX|ENVIADO|ANEXO|ANEXADO|AI|AQUI)|ESTA O COMPROVANTE|TA O COMPROVANTE|MANDEI O COMPROVANTE|PAGUEI|PAGO|PIX (FEITO|ENVIADO|PAGO|REALIZADO)|FIZ O PIX|FIZ PIX|MANDEI O PIX|SEGUE O PIX|PGTO|PAGAMENTO (FEITO|REALIZADO|EFETUADO|ENVIADO)|TRANSFERI|TRANSFERENCIA (FEITA|REALIZADA))([^A-Z]|$)/;
 const PEDE_PIX = /(QUAL|ME MANDA|MANDA|ME PASSA|PASSA|CADE|AGUARDO|AGUARDANDO|VOU FAZER|VOU TA FAZENDO|VOU MANDAR)( [A-Z]+){0,2} (PIX|CHAVE|COMPROVANTE)/;
 async function ehComprovante(env, tel, texto, anexo) {
+  if (/RECIBO\.INFINITEPAY|INFINITEPAY\.IO\/STATEMENTS/.test(normalizar(texto))) return true; // link do recibo do Pix (15/12 Igor)
   const t = normalizar(texto).replace(/[^A-Z0-9 ]/g, " ").replace(/\s+/g, " ");
   if (FALA_COMPROVANTE.test(t) && !PEDE_PIX.test(t) && !/\?/.test(texto)) return true;
   if (!anexo) return false;
@@ -1209,9 +1301,34 @@ async function mensagemDoCliente(env, tel, texto, enviar) {
     }
   }
   // so o preco da lista ("110", "com aro 95", "a de 80"): e pedido
-  if (!ehPedido && junto.length <= 30 && !/\?/.test(junto) && /(^|[^A-Z0-9])\d{2,4}(,\d{2})?([^A-Z0-9]|$)/.test(junto) && !/[A-Z]\d|\d[A-Z]/.test(junto) && acharPedido(await lerHistorico(env, tel), textoTodo)) ehPedido = true;
+  if (!ehPedido && junto.length <= 30 && !/\?/.test(junto) && /(^|[^A-Z0-9])\d{2,4}(,\d{2})?([^A-Z0-9]|$)/.test(junto) && !/[A-Z]\d|\d[A-Z]/.test(junto) && (acharPedido(await lerHistorico(env, tel), textoTodo) || acharVariosPrecos(await lerHistorico(env, tel), textoTodo))) ehPedido = true;
   // foto sem pergunta de preco (reclamacao, comprovante, "nao sao nossas"): vai para o atendente
   const temImg = !!(await env.MEMORIA.get("img:" + tel));
+  { // 15/12 Mtr Cell: "Flex sub A26" -> "nao temos"; "Manda pra mim" anotou o DOCK EDGE 30 da lista anterior. Insistiu depois de "nao temos" = atendente
+    const hN = await lerHistorico(env, tel);
+    const uA = [...hN].reverse().find((m) => m.role === "assistant" && typeof m.content === "string");
+    const semModeloN = !junto.split(/[^A-Z0-9]+/).some((w) => /[A-Z]/.test(w) && /\d/.test(w)) && !/\d/.test(junto);
+    if (ehPedido && semModeloN && uA && !uA.loja && /NAO TEMOS/.test(normalizar(uA.content)) && !/R\$ \d/.test(uA.content)) {
+      await env.MEMORIA.delete("pend:" + tel); await passarParaHumano(env, tel, textoTodo, enviar); return;
+    }
+    // 15/12 ...3625: "Separa pra mim uma Oled" (sem modelo e sem lista na conversa) anotou uma tela de outro modelo
+    const temListaN = hN.slice(-8).some((m) => m.role === "assistant" && typeof m.content === "string" && /- .+ - R\$ \d/.test(m.content));
+    if (!ehPedido && !temImg && !temListaN && PEDIDO.test(juntoSemPix) && semModeloN && !FALA_DE_PECA.test(junto) && /(^| )(OLED|VIVID|INCELL|JK|DIAMONDS|COM ARO|SEM ARO)( |$)/.test(junto) && !/(^| )(IPHONE|SAMSUNG|MOTO|XIAOMI|REDMI|NOTE|POCO|REALME|INFINIX|LG)( |$)/.test(junto)) {
+      await env.MEMORIA.delete("pend:" + tel);
+      const resp = "Qual o modelo do celular? 😊";
+      hN.push({ role: "user", content: textoTodo }, { role: "assistant", content: resp });
+      await salvarHistorico(env, tel, hN);
+      await enviar(env, tel, resp); await registrar(env, tel, "robo", resp);
+      return;
+    }
+    // 15/12 Marcellus ...5722: "manda um loja rio" + "dock iphone 14" (sem lista dessa peca) anotou a peca errada; pedido solto + peca nova com lista pendente = atendente
+    if (todas.length >= 2 && temListaN) {
+      const nm = todas.map(normalizar);
+      const soVerbo = nm.filter((m) => PEDIDO.test(m) && !/\d/.test(m) && !FALA_DE_PECA.test(m) && !PERGUNTA_VALOR.test(m));
+      const novas = nm.filter((m) => FALA_DE_PECA.test(m) && /\d/.test(m) && !PEDIDO.test(m));
+      if (soVerbo.length && novas.length && novas.every((o) => !acharPedido(hN, o))) { await env.MEMORIA.delete("pend:" + tel); await passarParaHumano(env, tel, textoTodo, enviar); return; }
+    }
+  }
   // Foto + "tem essa bateria?" sem dizer o modelo: so o atendente sabe qual e a peca da foto (02/12 Yes.com virou "nao temos")
   if (temImg && !ehPedido && /(^| )(ESSA|ESSE|ESSAS|ESSES|DESSA|DESSE|ESTA|ESTE|ESSA AI|ESSE AI)( |$)/.test(junto) && !junto.split(/[^A-Z0-9]+/).some((w) => /[A-Z]/.test(w) && /\d/.test(w)) && !/(^| )(IPHONE|SAMSUNG|MOTO|XIAOMI|REDMI|NOTE|POCO|REALME|INFINIX|LG)( |$)/.test(junto)) {
     await env.MEMORIA.delete("pend:" + tel); await env.MEMORIA.delete("img:" + tel);
@@ -1290,7 +1407,7 @@ async function mensagemDoCliente(env, tel, texto, enviar) {
     await env.MEMORIA.delete("pend:" + tel);
     await passarParaHumano(env, tel, textoTodo, enviar); return;
   }
-  if (PARA_HUMANO.test(junto) || COBRANCA_CURTA.test(junto.trim()) || FALA_COMPROVANTE.test(junto.replace(/[^A-Z0-9 ]/g, " ").replace(/\s+/g, " "))) {
+  if (PARA_HUMANO.test(junto) || /RECIBO\.INFINITEPAY|INFINITEPAY\.IO\/STATEMENTS/.test(junto) || COBRANCA_CURTA.test(junto.trim()) || FALA_COMPROVANTE.test(junto.replace(/[^A-Z0-9 ]/g, " ").replace(/\s+/g, " "))) {
     await env.MEMORIA.delete("pend:" + tel);
     // "manda essa de 130, na troca da outra": e pedido tambem, mostra o modelo
     if (ehPedido && acharPedido(await lerHistorico(env, tel), textoTodo)) { await anotarPedido(env, tel, textoTodo, enviar); return; }
@@ -1336,6 +1453,8 @@ async function mensagemDoCliente(env, tel, texto, enviar) {
   const vazou = /^\s*(Se|Quando|Caso) (o )?cliente/i.test(String(resposta || "")) || /Instru[çc][ãa]o do sistema/i.test(String(resposta || ""));
   if (vazou) await registrarFalha(env, tel, "resposta_vazada", String(resposta || "").slice(0, 150));
   let resp2 = String(vazou ? (/entrega|bairro|cidade|frete/i.test(textoTodo) ? "Qual é o bairro? Um atendente confirma se entregamos aí. 😊" : "Ok") : resposta || "").replace(/um minuto,? j[áa] te respond[oe]u?\s*😊?/gi, "Ok").replace(/\n{3,}/g, "\n\n").trim() || "Ok";
+  // texto de bastidor ("so o X aparece no estoque, entao mostro apenas essa opcao"): tira a linha (15/12 Multicell)
+  resp2 = resp2.split("\n").filter((l) => !/(MOSTRO APENAS|APARECE(M)? NO ESTOQUE|SEM OUTRAS VERSOES|NA CONSULTA|CONSULTEI)/.test(normalizar(l))).join("\n").replace(/\n{3,}/g, "\n\n").trim() || "Ok";
   resp2 = arrumarPedido(resp2) || "Ok";
   // "nao temos" igual ao que acabou de mandar: se o cliente pediu outro modelo, responde normal;
   // se so insistiu ("?", "olha de novo"), chama o atendente (antes ficava calado e o cliente reclamava)
