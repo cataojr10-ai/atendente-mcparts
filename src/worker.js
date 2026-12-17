@@ -586,6 +586,7 @@ async function despausar(env, tel) {
   await env.MEMORIA.delete("pausa:" + tel);
 }
 async function jaVisto(env, chave) {
+  if (env.MEMORIA.reservar) return !(await env.MEMORIA.reservar(chave, 60 * 60)); // atomico: webhook repetido da Z-API em paralelo
   if (await env.MEMORIA.get(chave)) return true;
   await env.MEMORIA.put(chave, "1", { expirationTtl: 60 * 60 });
   return false;
@@ -692,7 +693,10 @@ async function responder(env, tel, textoCliente, extra, imgUrl) {
 // ---------------------------------------------------------------------------
 // Envio de mensagens
 // ---------------------------------------------------------------------------
-async function enviarZapi(env, tel, texto) { { const sd = (await env.MEMORIA.get("saidas", "json")) || []; sd.push(String(texto).trim()); await env.MEMORIA.put("saidas", JSON.stringify(sd.slice(-30)), { expirationTtl: 600 }); }
+async function enviarZapi(env, tel, texto) {
+  // Trava final contra mensagem duplicada: mesmo texto para o mesmo numero em menos de 20s so sai uma vez
+  if (env.MEMORIA.reservar) { let h = 0; const t = String(texto).trim(); for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; if (!(await env.MEMORIA.reservar("env:" + tel + ":" + t.length + ":" + h, 20))) { console.log("envio duplicado bloqueado", String(tel).slice(-4)); return true; } }
+  { const sd = (await env.MEMORIA.get("saidas", "json")) || []; sd.push(String(texto).trim()); await env.MEMORIA.put("saidas", JSON.stringify(sd.slice(-30)), { expirationTtl: 600 }); }
   const url = `https://api.z-api.io/instances/${(String(env.ZAPI_INSTANCE).match(/instances\/([A-Za-z0-9]+)/) || [0, String(env.ZAPI_INSTANCE).trim()])[1]}/token/${String(env.ZAPI_TOKEN).trim()}/send-text`;
   const r = await fetch(url, {
     method: "POST",
@@ -1781,6 +1785,15 @@ function memoriaD1(db) {
         const agora = Date.now();
         await db.prepare("INSERT INTO kv (k, v, exp) VALUES (?1, json_array(?2), ?3) ON CONFLICT(k) DO UPDATE SET v = CASE WHEN kv.exp > ?4 THEN json_insert(kv.v, '$[#]', ?2) ELSE json_array(?2) END, exp = ?3").bind(k, String(item), agora + (ttl || 300) * 1000, agora).run();
       } catch (e) { console.log("mem append", e && e.message); const a = (await this.get(k, "json")) || []; a.push(item); await this.put(k, JSON.stringify(a.slice(-10)), { expirationTtl: ttl || 300 }); }
+    },
+    // Reserva atomica (um UPSERT so no D1): true so para quem chegou primeiro; evita processar/enviar 2x quando duas chamadas correm juntas
+    async reservar(k, ttl) {
+      try {
+        await prep();
+        const agora = Date.now();
+        const r = await db.prepare("INSERT INTO kv (k, v, exp) VALUES (?1, '1', ?2) ON CONFLICT(k) DO UPDATE SET v = '1', exp = ?2 WHERE kv.exp <= ?3").bind(k, agora + (ttl || 60) * 1000, agora).run();
+        return !!(r && r.meta && r.meta.changes > 0);
+      } catch (e) { console.log("mem reservar", e && e.message); return true; }
     },
     async delete(k) {
       try { await prep(); await db.prepare("DELETE FROM kv WHERE k = ?").bind(k).run(); } catch (e) { console.log("mem del", e && e.message); }
