@@ -264,6 +264,7 @@ async function buscarEstoqueBase(busca, tipo, env) {
   }
   // erro de digitacao: "Temyela j5" = "Tem tela j5" (03/12)
   busca = String(busca).replace(/(^|\s)TEM ?[YT]?ELA(?=\s|$)/gi, "$1tela");
+  busca = busca.replace(/(^|\s)A([1-3]) ?CORE(?=\s|$)/gi, "$1A0$2 CORE"); // "a3 core" = A03 CORE (17/12 Loja Do Celular ...9876: robo disse "nao temos")
   // "sem aro" / "com aro": busca so o modelo e filtra depois pelo S/ARO ou C/ARO do cadastro
   let filtroAro = "";
   const nb = normalizar(busca);
@@ -1262,7 +1263,7 @@ async function mensagemDoCliente(env, tel, texto, enviar) {
     return;
   }
   // Propaganda de fornecedor ("CHEGARAM NOVIDADES ... no seu estoque", 03/12 Dani): nao e cliente pedindo peca; nao responde
-  if (/CHEGARAM (AS )?NOVIDADES|NAO DEIXE FALTAR (NOVIDADE|NO SEU)/.test(junto)) { await env.MEMORIA.delete("pend:" + tel); return; }
+  if (/CHEGARAM (AS )?NOVIDADES|NAO DEIXE FALTAR (NOVIDADE|NO SEU)|ANTECIPE (SEUS|OS) PEDIDOS|NAO DEIXE PARA A ULTIMA HORA|AMANHA JA ESTA DISPONIVEL PARA VENDA|REINAUGURACAO|BRINDES EXCLUSIVOS|CONVIDAR VOCE PARA/.test(junto)) { await env.MEMORIA.delete("pend:" + tel); return; }
   // Fone de ouvido / Airdots: nao e peca de celular; atendente responde (03/12 Edson pediu "fone Airdots" e o robo pediu o modelo do celular)
   if (/(^|[^A-Z])(FONE|FONES|AIRDOTS|AIRPODS|HEADSET|CAIXINHA DE SOM|CAIXA DE SOM)([^A-Z]|$)/.test(junto) && !/(^|[^A-Z])(TELA|BATERIA|DOCK|TAMPA|FRONTAL|AURICULAR)([^A-Z]|$)/.test(junto)) {
     await env.MEMORIA.delete("pend:" + tel);
@@ -1355,7 +1356,8 @@ async function mensagemDoCliente(env, tel, texto, enviar) {
   // So um numero de modelo ("do 12", "e o 12", "12 pro", "tela 13"): pode ser iPhone, Redmi Note, Samsung... pergunta a marca
   { const resto = junto.replace(/(^|[^A-Z0-9])(E|O|A|DO|DA|DE|TEM|TELA|FRONTAL|DISPLAY|PRO|MAX|PLUS|MINI|VOCE|VC|ME|VE|VER|PRA|PARA|FAVOR|POR|BOM|DIA|BOA|TARDE|NOITE|ENTAO|TBM|TAMBEM|MAS|SO|UM|UMA|TA|ESTA)(?=[^A-Z0-9]|$)/g, " ").replace(/[^A-Z0-9]+/g, " ").trim();
     // "14 pro max" (11 a 17) e "12 mini"/"13 mini" so existem no iPhone: nao pergunta a marca
-    const soIphone = /(^|[^A-Z0-9])(1[1-7] PRO MAX|1[23] MINI|1[4-7] PLUS|[678] PLUS)([^A-Z0-9]|$)/.test(junto);
+    const hIph = await lerHistorico(env, tel); // "E 13 pro ?" logo depois de uma lista de iPhone: continua iPhone (17/12 Maicon ...1829 recebeu "Qual o modelo?")
+    const soIphone = /(^|[^A-Z0-9])(1[1-7] PRO MAX|1[23] MINI|1[4-7] PLUS|[678] PLUS)([^A-Z0-9]|$)/.test(junto) || (/(^|[^A-Z0-9])1[1-7] PRO([^A-Z0-9]|$)/.test(junto) && hIph.slice(-6).some((m) => m.role === "assistant" && /IPHONE/.test(normalizar(String(m.content || "")))));
     if (!ehPedido && !soIphone && /^(\d{1,2})( \1)*$/.test(resto) && parseInt(resto, 10) >= 5 && parseInt(resto, 10) <= 19) {
       await env.MEMORIA.delete("pend:" + tel);
       const resp = "Qual o modelo do celular? É iPhone, Xiaomi (Redmi/Note), Samsung ou outra marca? 😊";
