@@ -52,6 +52,7 @@ SOBRE A LOJA
 CONSULTA DE ESTOQUE (REGRA PRINCIPAL)
 - Sempre que o cliente citar qualquer peça, produto, acessório, código ou modelo de celular (ex.: "A12", "tela note 13", "bateria bn46", "auricular iphone 11", "cola branca"), use a ferramenta consultar_estoque ANTES de responder. Nunca diga que não tem sem consultar.
 - Se o cliente mandar só o modelo do celular, entenda que ele quer a tela (tipo "tela").
+- Se o cliente pedir só a peça ("tela", "bateria") logo depois de falar de um modelo na conversa, use o modelo da conversa: NÃO pergunte o modelo de novo.
 - Se o cliente pedir uma peça sem dizer o modelo (ex.: "lente da câmera", "bateria"), pergunte só "Qual o modelo do celular?". Quando ele responder o modelo, consulte a peça que ele pediu antes, não a tela.
 - Se o cliente diz "tela não" ou "não quero tela", ele NÃO quer tela: ignore e responda só o que ele quer (ex.: "Tela 11 pro / Tela não / Bateria 11 pro" = só a bateria do iPhone 11 Pro).
 - Nunca explique ao cliente como você buscou ou o que aparece no estoque (ex.: "só o X aparece no estoque, então mostro apenas essa opção"): mostre só as opções, sem comentário sobre a busca.
@@ -489,6 +490,7 @@ async function buscarEstoqueBase(busca, tipo, env) {
       if (!pedeMax && /(^| )\d+ PRO( |$)/.test(normalizar(busca))) {
         const f = j.opcoes.filter((o) => !/(^| )PRO MAX( |$)/.test(semParen(o)));
         if (f.length) j.opcoes = f;
+        else { delete j.opcoes; j.disponivel = false; j.mensagem = "No momento não temos essa peça disponível."; } // so tinha PRO MAX: "bateria 14 pro" nao e 14 pro max (18/12 Felipe ...2823)
       }
       if (j.opcoes.some((o) => /\(MAX\)/.test(normalizar(o)))) j.observacao = ((j.observacao || "") + " \"(MAX)\" entre parênteses no nome é a MARCA/qualidade da bateria, NÃO o modelo Pro Max: BATERIA IPHONE 11 PRO (MAX) é do iPhone 11 Pro. Mostre essas opções normalmente.").trim();
     }
@@ -816,7 +818,7 @@ function respostaPelaLista(hist, texto) {
   if (/(^| )LCD( |$)/.test(t) && !/OLED/.test(t)) { const f = cand.filter((l) => !/OLED/.test(normalizar(l))); if (f.length && f.length < cand.length) { cand = f; filtrou = true; } }
   // Cor ("tem branca?") que nao esta na lista: diz que nessa cor nao tem e mostra o que tem (antes mandava so a lista, parecendo que tinha)
   const mCor = t.match(/(^| )(BRANC|PRET|AZUL|ROX|VERDE|ROSA|DOURAD|PRATA|VERMELH|GRAFITE|CINZA|LILAS)[AO]?( |$|\?)/);
-  if (!filtrou && mCor) { const fc = linhas.filter((l) => normalizar(l).includes(mCor[2])); return fc.length ? fc.join("\n") : "Nessa cor não temos, só estas:\n" + linhas.join("\n"); }
+  if (!filtrou && mCor) { const fc = linhas.filter((l) => normalizar(l).includes(mCor[2])); const temCorNaLista = linhas.some((l) => /(^|[^A-Z])(BRANC|PRET|AZUL|ROX|VERDE|ROSA|DOURAD|PRATA|VERMELH|GRAFIT|CINZA|LILAS|DESERT)/.test(normalizar(l))); return fc.length ? fc.join("\n") : !temCorNaLista ? linhas.join("\n") : "Nessa cor não temos, só estas:\n" + linhas.join("\n"); }; // cor so conta quando as linhas tem cor (tampa); dock/bateria nao tem cor no nome (18/12 Hometeck "dock 11 preto")
   if (filtrou) return cand.length ? cand.join("\n") : null; // nao achou na lista: deixa buscar de novo
   if (/(^| )(TEM|QUANTO|VALOR|PRECO|DISPONIVEL)( |$|\?)/.test(t) || /^\?+$/.test(t)) return linhas.join("\n");
   return null;
@@ -1036,6 +1038,9 @@ async function anotarPorItem(env, tel, segs) {
   return partes.join("\n");
 }
 async function anotarPedido(env, tel, textoCliente, enviar) {
+  // Cliente se corrigiu na mesma leva ("Essa de 90 ... Pode ser a de 110"): vale so da correcao em diante (18/12 Doni ...4317 anotou 90 e 110)
+  { const ls = String(textoCliente).split("\n"); const ix = ls.map((l) => /(^| )(SO|PODE SER|NA VERDADE|MELHOR)( A| O| ESSA| ESSE)? DE \d{2,4}/.test(normalizar(l))).lastIndexOf(true);
+    if (ix > 0 && ls.slice(0, ix).some((l) => /(^| )DE \d{2,4}|R\$ ?\d{2,4}/.test(normalizar(l)) || /R\$ ?\d{2,4}/.test(l))) textoCliente = ls.slice(ix).join("\n"); }
   const fora = foraDoHorarioLoja();
   const fim = fora ? "\n\nAssim que abrirmos, um atendente confirma e já separa 😊" : "";
   let resposta = "";
@@ -1263,7 +1268,7 @@ async function mensagemDoCliente(env, tel, texto, enviar) {
     return;
   }
   // Propaganda de fornecedor ("CHEGARAM NOVIDADES ... no seu estoque", 03/12 Dani): nao e cliente pedindo peca; nao responde
-  if (/CHEGARAM (AS )?NOVIDADES|NAO DEIXE FALTAR (NOVIDADE|NO SEU)|ANTECIPE (SEUS|OS) PEDIDOS|NAO DEIXE PARA A ULTIMA HORA|AMANHA JA ESTA DISPONIVEL PARA VENDA|REINAUGURACAO|BRINDES EXCLUSIVOS|CONVIDAR VOCE PARA/.test(junto)) { await env.MEMORIA.delete("pend:" + tel); return; }
+  if (/CHEGOU REPOSICAO|CHEGARAM (AS )?REPOSICOES|NOVA REPOSICAO/.test(junto) || (/ACABOU/.test(junto) && /✅/.test(textoTodo)) || /CHEGARAM (AS )?NOVIDADES|NAO DEIXE FALTAR (NOVIDADE|NO SEU)|ANTECIPE (SEUS|OS) PEDIDOS|NAO DEIXE PARA A ULTIMA HORA|AMANHA JA ESTA DISPONIVEL PARA VENDA|REINAUGURACAO|BRINDES EXCLUSIVOS|CONVIDAR VOCE PARA/.test(junto)) { await env.MEMORIA.delete("pend:" + tel); return; }
   // Fone de ouvido / Airdots: nao e peca de celular; atendente responde (03/12 Edson pediu "fone Airdots" e o robo pediu o modelo do celular)
   if (/(^|[^A-Z])(FONE|FONES|AIRDOTS|AIRPODS|HEADSET|CAIXINHA DE SOM|CAIXA DE SOM)([^A-Z]|$)/.test(junto) && !/(^|[^A-Z])(TELA|BATERIA|DOCK|TAMPA|FRONTAL|AURICULAR)([^A-Z]|$)/.test(junto)) {
     await env.MEMORIA.delete("pend:" + tel);
