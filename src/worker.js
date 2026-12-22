@@ -69,6 +69,10 @@ CONSULTA DE ESTOQUE (REGRA PRINCIPAL)
 - Nunca informe quantidade em estoque, custo, atacado ou lucro. Nunca invente peça ou preço.
 - Se vier muitas opções de modelos diferentes, pergunte qual é o modelo exato.
 - RESPOSTA CURTA: envie SOMENTE a lista de opções (- Nome - R$ 0,00), OU SOMENTE "No momento não temos essa peça disponível.". Nada antes nem depois (a não ser a saudação, se o cliente cumprimentou): sem comentário, sem repetir o pedido, sem perguntar se quer mais alguma coisa, sem oferecer outro modelo, sem explicar diferença entre as opções. Fora do horário, acrescente só o aviso de horário no final.
+- Se o cliente colar só uma linha ou um preço de uma lista que o atendente da loja mandou antes na conversa (ex.: "SOFT OLED 120HZ R$ 349,00"), o modelo é o dessa lista: não procure outro modelo com o mesmo preço.
+- Se o cliente pedir uma cor ou versão que não aparece nas opções já mandadas (ex.: "com aro prata" e só existe aro preto), NÃO repita a lista: chame o atendente humano.
+- 5G, 4G, Pro, S e Plus são aparelhos diferentes: pediu Note 10 5G, não mande bateria ou tela do Note 10/10S; se não achar o 5G, diga que não temos.
+- Se o cliente falar só um número de modelo sem marca ("uma 57", "a 57") e não dá para saber o aparelho, chame o atendente humano em vez de dizer que não temos.
 - Nunca pergunte se é 4G ou 5G. Se o modelo tiver as duas versões e o cliente não disse qual, a consulta já traz só as 4G: mande essas (exceto Samsung: A16 4G e A16 5G são aparelhos diferentes, mande as opções das duas). Se o cliente disser que é 5G, consulte de novo com o modelo + 5G e mande só as 5G.
 
 ATENDIMENTO HUMANO
@@ -867,6 +871,36 @@ function marcaBate(t, linha) {
 function normEscolha(texto) { return normalizar(texto).replace(/[()]/g, " ").replace(/\s+/g, " ").trim().replace(/(^| )(INCEL|INCL|INC)(?= |$)/g, "$1INCELL").replace(/(^| )(VIVD|VIVI|VIVIDO)(?= |$)/g, "$1VIVID").replace(/(^| )([GSJ]) (\d{1,2}[A-Z]?)(?= |$)/g, "$1$2$3"); } // "g 8 power" = G8 POWER; "inc vivd" = INCELL VIVID (21/12 Lider, Andre) // "(COM ARO)" entre parenteses tambem vale
 // Tira "Pedido anotado:" e "- " do comeco de uma linha que o Claude devolveu (10/12: saiu "Pedido anotado: *Pedido anotado: LENTE...*")
 function semPrefixoPedido(l) { return String(l).trim().replace(/^- /, "").replace(/^Pedido anotado:?\s*/i, "").trim(); }
+// "Pedido anotado! Um atendente ja confirma qual delas:" com UMA opcao so vira pedido direto (22/12 Hypecell: 14 Pro Max OLED unica)
+function semQualDelasUnica(r) {
+  const ls = String(r).split("\n");
+  const i = ls.findIndex((l) => /^Pedido anotado! Um atendente já confirma qual delas:/.test(l));
+  if (i < 0) return r;
+  const idx = ls.map((l, k) => (k > i && /^- .+ - R\$ [\d.,]+\s*$/.test(l.trim()) ? k : -1)).filter((k) => k >= 0);
+  if (idx.length !== 1) return r;
+  const item = ls[idx[0]].trim().replace(/^- /, "").replace(/\*/g, "").trim();
+  const m = item.match(/^(.*) - (R\$ [\d.,]+)$/);
+  if (!m) return r;
+  return ls.map((l, k) => (k === i ? "Pedido anotado: *" + m[1] + "* - " + m[2] : k === idx[0] ? null : l)).filter((l) => l !== null).join("\n");
+}
+// "Pode mandar" no comeco da mensagem confirma a lista anterior de UMA peca ainda nao anotada, e o resto da mensagem e outro pedido
+// (22/12 Lider: "pode mandar" da bateria Poco M3 + "manda uma note 9s / tela sem aro": a bateria se perdeu)
+function confirmacaoPendente(hist, texto) {
+  const ls = String(texto || "").split("\n").map((x) => x.trim()).filter(Boolean);
+  if (ls.length < 2) return null;
+  if (!/^(PODE MANDAR|PODE SER|PODE ENVIAR|PODE TRAZER|PODE SEPARAR|MANDA|MANDE|ENVIA|SEPARA|ISSO|ESSA MESMO|ESSE MESMO|FECHADO|FECHA)$/.test(normalizar(ls[0]).replace(/[^A-Z ]/g, " ").replace(/\s+/g, " ").trim())) return null;
+  const resto = normalizar(ls.slice(1).join(" "));
+  if (!/\d/.test(resto) || !PECAS_TXT.some(([re]) => re.test(resto))) return null;
+  const h = hist.slice(-8);
+  let k = -1;
+  for (let i = h.length - 1; i >= 0; i--) if (h[i].role === "assistant" && typeof h[i].content === "string" && !h[i].loja && /- .+ - R\$ \d/.test(h[i].content)) { k = i; break; }
+  if (k < 0) return null;
+  if (h.slice(k + 1).some((m) => m.role === "assistant" && /pedido anotado/i.test(String(m.content || "")))) return null;
+  const linhas = h[k].content.split("\n").map((l) => l.trim()).filter((l) => /^- .+ - R\$ [\d.,]+$/.test(l));
+  if (linhas.length !== 1) return null;
+  const m = linhas[0].slice(2).match(/^(.*) - (R\$ [\d.,]+)$/);
+  return m ? { prefixo: "Pedido anotado: *" + m[1] + "* - " + m[2], resto: ls.slice(1).join("\n") } : null;
+}
 // "Manda 2 dessa de 105": a quantidade vai no pedido (10/12 Loja Do Celular: pediu 2 telas e anotou 1)
 function qtdPedido(texto) {
   const m = normalizar(texto).match(/(^| )(MANDA|MANDE|TRAZ|TRAZER|SEPARA|SEPARAR|ENVIA|ENVIE|QUERO|PRECISO DE|PRECISO)( ME| PRA MIM| PARA MIM)? (\d{1,2}|DUAS|DOIS|TRES) (DESSAS?|DESSES?|TELAS?|BATERIAS?|DOCKS?|TAMPAS?|UNIDADES?|UN|PECAS?|DE)( |$)/);
@@ -1089,6 +1123,8 @@ async function anotarPedido(env, tel, textoCliente, enviar) {
   // Cliente se corrigiu na mesma leva ("Essa de 90 ... Pode ser a de 110"): vale so da correcao em diante (18/12 Doni ...4317 anotou 90 e 110)
   { const ls = String(textoCliente).split("\n"); const ix = ls.map((l) => /(^| )(SO|PODE SER|NA VERDADE|MELHOR)( A| O| ESSA| ESSE)? DE \d{2,4}/.test(normalizar(l))).lastIndexOf(true);
     if (ix > 0 && ls.slice(0, ix).some((l) => /(^| )DE \d{2,4}|R\$ ?\d{2,4}/.test(normalizar(l)) || /R\$ ?\d{2,4}/.test(l))) textoCliente = ls.slice(ix).join("\n"); }
+  let prefixoConf = ""; // "pode mandar" da lista anterior (22/12 Lider)
+  { const cp = confirmacaoPendente(await lerHistorico(env, tel), textoCliente); if (cp) { prefixoConf = cp.prefixo; textoCliente = cp.resto; } }
   const fora = foraDoHorarioLoja();
   const fim = fora ? "\n\nAssim que abrirmos, um atendente confirma e já separa 😊" : "";
   let resposta = "";
@@ -1155,6 +1191,7 @@ async function anotarPedido(env, tel, textoCliente, enviar) {
     if (fora && !/abrirmos/i.test(resposta)) resposta += fim;
   }
   if (!pedidoGenerico && !perguntou) { const r2 = ajustarAro(resposta, textoCliente); if (r2 !== resposta) { resposta = r2; if (fora && !/abrirmos/i.test(resposta)) resposta += fim; } }
+  resposta = semQualDelasUnica(resposta);
   // Pediu varias pecas ("as telas e a bateria") e so uma foi anotada: avisa que o atendente confirma o resto
   { const nt = normalizar(textoCliente), nr = normalizar(resposta);
     const rot = [[/TAMPA/, "Tampa"], [/BATERIA/, "Bateria"], [/DOCK/, "Dock de carga"], [/FRONTAL/, "Tela"], [/PELICULA/, "Película"], [/LENTE/, "Lente"], [/CAMERA/, "Câmera"], [/AURICULAR/, "Auricular"]];
@@ -1169,6 +1206,7 @@ async function anotarPedido(env, tel, textoCliente, enviar) {
       const k = resposta.indexOf("\n\nAssim que abrirmos");
       resposta = k >= 0 ? resposta.slice(0, k) + extra + resposta.slice(k) : resposta + extra;
     } }
+  if (prefixoConf) resposta = prefixoConf + "\n" + resposta;
   if (perguntou) { await enviar(env, tel, resposta); await registrar(env, tel, "robo", resposta); return; }
   await enviar(env, tel, MARCA + " " + resposta);
   await registrar(env, tel, "robo", resposta);
@@ -1439,6 +1477,12 @@ async function mensagemDoCliente(env, tel, texto, enviar) {
       await registrar(env, tel, "robo", resp);
       return;
     } }
+  // Suporte/venda de plataforma (22/12 GPT Maker pediu cancelamento da assinatura e o robo respondeu duas vezes): nao e cliente, nao responde
+  if (/(GPT ?MAKER|CUSTOMER SUCCESS|SUCESSO DO CLIENTE|SUA ASSINATURA|CANCELAMENTO DA SUA ASSINATURA)/.test(junto)) {
+    await env.MEMORIA.delete("pend:" + tel);
+    await estado(env, tel, { aguardando: 0, motivo: "Suporte de plataforma (robô não responde)", pausa_ate: Date.now() + PAUSA_TTL * 1000 });
+    return;
+  }
   // Tablet: o cadastro quase nao tem; a loja confere (02/12 "tela do tablet t510" respondeu "nao temos" e a loja tinha chegado)
   if (/(^|[^A-Z])TABLETS?([^A-Z]|$)/.test(junto)) {
     await env.MEMORIA.delete("pend:" + tel);
