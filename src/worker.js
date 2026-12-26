@@ -1969,6 +1969,7 @@ export default {
         enviar: (e, tel, txt) => (e.OMNI_SECRET ? enviarOmni : enviarZapi)(e, tel, txt),
         pausar: (e, tel, seg) => e.MEMORIA.put("pausa:" + tel, "1", { expirationTtl: seg }),
         despausar,
+        daLoja: (e, tel, txt) => mensagemDaLoja(e, tel, txt, enviarZapi), // 26/12: lista mandada pelo painel entra no historico do robo
         testar: (e, msg) => responder(e, "teste", msg),
         regrasPadrao: instrucoes("{AGORA}"),
         ferramentas: ferramentasAgendadas,
