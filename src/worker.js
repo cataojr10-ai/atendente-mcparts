@@ -1314,7 +1314,7 @@ function bolinha(resp) {
 }
 
 async function passarParaHumano(env, tel, textoCliente, enviar, respPronta) {
-  const resp = respPronta || (foraDoHorarioLoja() ? "Recebemos sua mensagem! Assim que abrirmos, já te respondemos 😊" : "Ok");
+  const resp = respPronta || (foraDoHorarioLoja() ? "Recebemos sua mensagem! Voltamos " + (proximaAbertura() || "em breve") + " e já te respondemos 😊" : "Ok");
   const hist = await lerHistorico(env, tel);
   hist.push({ role: "user", content: textoCliente }, { role: "assistant", content: resp });
   await salvarHistorico(env, tel, hist);
