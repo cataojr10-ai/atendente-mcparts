@@ -1334,6 +1334,10 @@ const SO_SAUDACAO = /^((OI|OLA|OPA|EAI|E AI|BOM DIA|BOA TARDE|BOA NOITE|TUDO BEM
 // So "ok", "obrigado", "valeu", emoji: o robo fica quieto
 const SO_OK = /^((OK|OKAY|OKK|OBRIGADO|OBRIGADA|OBG|BRIGADO|VALEU|VLW|SHOW|BELEZA|BLZ|TMJ|PODE DEIXAR|PO DEIXAR|TA BOM|TABOM|CERTO|JOIA|BELEZA ENTAO|BLZ ENTAO|OK OBRIGADO|DE NADA|AMEM|TOP|PERFEITO|FECHOU|BOA)[ ,!?.]*)+$/;
 
+// 26/12: pedido de prazo/desabafo vai para o atendente; fornecedor e aviso automatico de OS nao sao cliente
+const PARA_HUMANO_EXTRA = /(^|[^A-Z])(PREVISAO|QUANDO (VAI )?CHEGA(R)?|QUANDO (VAI )?(TEM|VEM)|ENTRANDO EM DEPRESSAO|DEPRESSAO COM (ESSA|ESSE|ESSAS|ESSES))([^A-Z]|$)/;
+const NAO_E_CLIENTE = /(SOU (UM )?FORNECEDOR|ENCONTREI SEU CONTATO NO|ESPECIALISTA EM TELAS?|COMUNICADO [-–] HORARIO|ESTA PRONTO PARA RETIRAR|PRONTO PARA RETIRAR)/;
+const ME_ENTREGA = /(^|[^A-Z])(ME ENTREGA|ME ENTREGUE|ENTREGA ESSA|ENTREGUE ESSA|ENTREGA ESSE|ENTREGUE ESSE)([^A-Z]|$)/;
 async function mensagemDoCliente(env, tel, texto, enviar) {
   if (await estaPausado(env, tel, texto)) return;
   if (await bloqueado(env, tel)) return; // lista de bloqueados do painel
@@ -1391,7 +1395,7 @@ async function mensagemDoCliente(env, tel, texto, enviar) {
     await passarParaHumano(env, tel, textoTodo, enviar); return;
   }
   const juntoSemPix = junto.replace(/(MANDA|MANDE|ENVIA|ENVIE|PASSA|PASSE)( [A-Z]+){0,3} (PIX|CHAVE)/g, " ");
-  let ehPedido = PEDIDO.test(juntoSemPix) && !PERGUNTA_VALOR.test(juntoSemPix);
+  let ehPedido = (PEDIDO.test(juntoSemPix) || ME_ENTREGA.test(juntoSemPix)) && !PERGUNTA_VALOR.test(juntoSemPix);
   // "Manda tela" / "o Julinho chegou, o Ronaldo ta fechado": sem lista na conversa, "manda/fechado" nao e pedido de peca
   if (ehPedido) {
     const hl = await lerHistorico(env, tel);
@@ -1537,6 +1541,14 @@ async function mensagemDoCliente(env, tel, texto, enviar) {
     await env.MEMORIA.delete("pend:" + tel);
     await passarParaHumano(env, tel, textoTodo, enviar); return;
   }
+  // Fornecedor oferecendo peca ou aviso automatico de ordem de servico (26/12 IKO CELL, Paulo ...8668): nao e cliente, robo nao responde
+  if (NAO_E_CLIENTE.test(junto)) {
+    await env.MEMORIA.delete("pend:" + tel);
+    await estado(env, tel, { aguardando: 0, motivo: "Fornecedor/aviso automático (robô não responde)", pausa_ate: Date.now() + PAUSA_TTL * 1000 });
+    return;
+  }
+  // "tem previsao de quando chega?" / "entrando em depressao com essa tela": atendente, nao repete preco nem manda texto do CVV
+  if (PARA_HUMANO_EXTRA.test(junto)) { await env.MEMORIA.delete("pend:" + tel); await passarParaHumano(env, tel, textoTodo, enviar); return; }
   if (PARA_HUMANO.test(junto) || /RECIBO\.INFINITEPAY|INFINITEPAY\.IO\/STATEMENTS/.test(junto) || COBRANCA_CURTA.test(junto.trim()) || FALA_COMPROVANTE.test(junto.replace(/[^A-Z0-9 ]/g, " ").replace(/\s+/g, " "))) {
     await env.MEMORIA.delete("pend:" + tel);
     // "manda essa de 130, na troca da outra": e pedido tambem, mostra o modelo
