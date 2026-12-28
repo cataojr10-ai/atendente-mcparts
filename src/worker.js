@@ -501,7 +501,7 @@ async function buscarEstoqueBase(busca, tipo, env) {
         if (f.length) j.opcoes = f;
         else { delete j.opcoes; j.disponivel = false; j.mensagem = "No momento não temos essa peça disponível."; } // so tinha PRO MAX: "bateria 14 pro" nao e 14 pro max (18/12 Felipe ...2823)
       }
-      if (j.opcoes.some((o) => /\(MAX\)/.test(normalizar(o)))) j.observacao = ((j.observacao || "") + " \"(MAX)\" entre parênteses no nome é a MARCA/qualidade da bateria, NÃO o modelo Pro Max: BATERIA IPHONE 11 PRO (MAX) é do iPhone 11 Pro. Mostre essas opções normalmente.").trim();
+      if (Array.isArray(j.opcoes) && j.opcoes.some((o) => /\(MAX\)/.test(normalizar(o)))) j.observacao = ((j.observacao || "") + " \"(MAX)\" entre parênteses no nome é a MARCA/qualidade da bateria, NÃO o modelo Pro Max: BATERIA IPHONE 11 PRO (MAX) é do iPhone 11 Pro. Mostre essas opções normalmente.").trim();
     }
     // Cor pedida na tampa ("tampa iPhone 15 branca"): so manda dessa cor; se nao tem, avisa
     if (Array.isArray(j.opcoes) && /TAMPA|TRASEIRA/.test(normalizar(tipo) + " " + nb)) {
@@ -791,7 +791,7 @@ const PERGUNTA_VALOR = /(^|[^A-Z])(VALOR|VALORES|PRECO|PRECOS|QUANTO|QTO|QNTO|OR
 const ESPERA_MS = 12000; // junta mensagens seguidas do cliente numa resposta so
 
 // Assuntos que vao direto para o atendente (pedido, troca, defeito, entrega)
-const PARA_HUMANO = /(^|[^A-Z])(TROCA|TROCAR|DEFEITO|CONGELANDO|CONGELOU|TRAVANDO|TRAVOU|NAO SEGURA CARGA|NAO CARREGA|TOQUE FANTASMA|TOQUE INTERMITENTE|DEVOLU[A-Z]*|DEVOLVER|APAGOU|APAGADA|APAGADO|QUEIMOU|QUEIMADA|QUEIMADO|NAO LIGA|NAO GERA|ERRADA|ERRADO|MANDOU|MANDARAM|ENVIOU|SAIU|CHEGOU|CADE|AGUARDO|JA FOI|FERIADO|VAI ABRIR|VAO ABRIR|VAI FUNCIONAR|VAO FUNCIONAR|VAO ATENDER|VAI ATENDER|AMANHA (VOCES |VCS |VC )?(ABRE|ABREM|ATENDE|ATENDEM|FUNCIONA)|(SEGUNDA|TERCA|QUARTA|QUINTA|SEXTA|SABADO|DOMINGO|AMANHA)( E [A-Z]+)? (ABRE|ABREM|ATENDE|ATENDEM|FUNCIONA)|NAO QUERO IA|ESSA IA|ESSE ROBO|ROBO|ROBOZINHO|FALAR COM ATENDENTE|FALAR COM ALGUEM|FALAR COM UMA PESSOA|ATENDENTE HUMANO|PESSOA DE VERDADE|DESATIVA|PIX|CHAVE PIX|QUAL CHAVE|QUAL A CHAVE|COMPROVANTE|PAGUEI|PAGAR|PAGAMENTO|BOLETO|DEVENDO|DEVO|DANDO ERRO|NAO ME RESPONDEU|NAO RESPONDEU|NAO ME RESPONDE|SEM RESPOSTA|OLHA (AI|AE|DIREITO|DIREITINHO|DE NOVO|NOVAMENTE|MELHOR|BEM)|CONFERE (AI|AE|DIREITO|DE NOVO|NOVAMENTE)|VERIFICA (AI|AE|DIREITO|DE NOVO|NOVAMENTE)|TEM SIM|TINHA SIM|(TA|ESTA|TAH) VINDO|JA VEM|VAI VIR|CREDITO|DE VOLTA|FECHAMENTO|TENHO ABERTO|EM ABERTO|VEIO|DEU CERTO|DEU CERO|ABATER|ABATE|ABATI|NOTINHA|TEMPO ACABOU|ENCAIXE|ENCAIXA|NAO PEDI)([^A-Z]|$)/; // 21/12: reclamacao/fechamento/cobranca ('veio errada', 'deu certo?', 'abater 65') vai para o atendente, nao vira lista
+const PARA_HUMANO = /(^|[^A-Z])(TROCA|TROCAR|DEFEITO|CONGELANDO|CONGELOU|TRAVANDO|TRAVOU|NAO SEGURA CARGA|NAO CARREGA|TOQUE FANTASMA|TOQUE INTERMITENTE|DEVOLU[A-Z]*|DEVOLVER|APAGOU|APAGADA|APAGADO|QUEIMOU|QUEIMADA|QUEIMADO|NAO LIGA|NAO GERA|ERRADA|ERRADO|MANDOU|MANDARAM|ENVIOU|SAIU|CHEGOU|CADE|AGUARDO|JA FOI|FERIADO|VAI ABRIR|VAO ABRIR|VAI FUNCIONAR|VAO FUNCIONAR|VAO ATENDER|VAI ATENDER|AMANHA (VOCES |VCS |VC )?(ABRE|ABREM|ATENDE|ATENDEM|FUNCIONA)|(SEGUNDA|TERCA|QUARTA|QUINTA|SEXTA|SABADO|DOMINGO|AMANHA)( E [A-Z]+)? (ABRE|ABREM|ATENDE|ATENDEM|FUNCIONA)|NAO QUERO IA|ESSA IA|ESSE ROBO|ROBO|ROBOZINHO|FALAR COM ATENDENTE|FALAR COM ALGUEM|FALAR COM UMA PESSOA|ATENDENTE HUMANO|PESSOA DE VERDADE|DESATIVA|PIX|CHAVE PIX|QUAL CHAVE|QUAL A CHAVE|COMPROVANTE|PAGUEI|PAGAR|PAGAMENTO|BOLETO|DEVENDO|DEVO|DANDO ERRO|NAO ME RESPONDEU|NAO RESPONDEU|NAO ME RESPONDE|SEM RESPOSTA|OLHA (AI|AE|DIREITO|DIREITINHO|DE NOVO|NOVAMENTE|MELHOR|BEM)|CONFERE (AI|AE|DIREITO|DE NOVO|NOVAMENTE)|VERIFICA (AI|AE|DIREITO|DE NOVO|NOVAMENTE)|TEM SIM|TINHA SIM|(TA|ESTA|TAH) VINDO|JA VEM|VAI VIR|CREDITO|DE VOLTA|FECHAMENTO|TENHO ABERTO|EM ABERTO|VEIO|DEU CERTO|DEU CERO|ABATER|ABATE|ABATI|NOTINHA|TEMPO ACABOU|ENCAIXE|ENCAIXA|NAO PEDI|TOTAL|VALOR DO TOTAL|(TA|ESTA|TAH) (CHEGANDO|SAINDO|A CAMINHO)|PEDIR (PRA |PARA )?ALGUEM|ALGUEM (PRA|PARA) (PEGAR|BUSCAR|LEVAR)|PEGAR (A|O) (TELA|PECA|BATERIA|APARELHO))([^A-Z]|$)/; // 21/12: reclamacao/fechamento/cobranca ('veio errada', 'deu certo?', 'abater 65') vai para o atendente, nao vira lista
 // Cobranca curta ('Viu', 'E ai?') sozinha na mensagem = cliente esperando a loja (07/12 Matheus: 'Viu' recebeu 'nao temos' repetido)
 const COBRANCA_CURTA = /^(VIU|VIU\?|E AI|E AI\?|AI|ALO|OI\?|\?+)$/;
 // A loja nao vende capinha; pelicula vende junto com a tela (o atendente confere o modelo)
@@ -1207,6 +1207,11 @@ async function anotarPedido(env, tel, textoCliente, enviar) {
       resposta = k >= 0 ? resposta.slice(0, k) + extra + resposta.slice(k) : resposta + extra;
     } }
   if (prefixoConf) resposta = prefixoConf + "\n" + resposta;
+  // 28/12: o mesmo "Pedido anotado" duas vezes seguidas (audio repetido, "manda" solto) = pedido em dobro; nao repete
+  if (!perguntou && /^Pedido anotado/i.test(resposta.trim())) {
+    const hd = await lerHistorico(env, tel); let ia = -1; for (let k = hd.length - 1; k >= 0; k--) if (hd[k].role === "assistant") { ia = k; break; }
+    if (ia >= 0 && hd.length - 1 - ia <= 2 && String(hd[ia].content || "").replace(/^\S*\s*(?=Pedido anotado)/i, "").trim() === resposta.trim()) { console.log("pedido repetido: nao reenviou", tel); return; }
+  }
   if (perguntou) { await enviar(env, tel, resposta); await registrar(env, tel, "robo", resposta); return; }
   await enviar(env, tel, MARCA + " " + resposta);
   await registrar(env, tel, "robo", resposta);
@@ -1540,7 +1545,9 @@ async function mensagemDoCliente(env, tel, texto, enviar) {
   if (PARA_HUMANO.test(junto) || /RECIBO\.INFINITEPAY|INFINITEPAY\.IO\/STATEMENTS/.test(junto) || COBRANCA_CURTA.test(junto.trim()) || FALA_COMPROVANTE.test(junto.replace(/[^A-Z0-9 ]/g, " ").replace(/\s+/g, " "))) {
     await env.MEMORIA.delete("pend:" + tel);
     // "manda essa de 130, na troca da outra": e pedido tambem, mostra o modelo
-    if (ehPedido && acharPedido(await lerHistorico(env, tel), textoTodo)) { await anotarPedido(env, tel, textoTodo, enviar); return; }
+    // "pode ser qual Pix?" (28/12 Karla): pergunta da chave, nao e confirmacao da peca
+    const soPix = /(^|[^A-Z])(PIX|CHAVE)([^A-Z]|$)/.test(junto) && !FALA_DE_PECA.test(junto);
+    if (ehPedido && !soPix && acharPedido(await lerHistorico(env, tel), textoTodo)) { await anotarPedido(env, tel, textoTodo, enviar); return; }
     await passarParaHumano(env, tel, textoTodo, enviar, (await ehComprovante(env, tel, textoTodo)) ? MSG_COMPROVANTE : null); return;
   }
   if (ehPedido) {
