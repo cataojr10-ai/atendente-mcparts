@@ -186,6 +186,9 @@ export async function painel(request, env, url, deps) {
       if (!tel || !texto) return json({ erro: "Escreva a mensagem" }, 400);
       const ok = await deps.enviar(env, tel, texto);
       if (!ok) return json({ erro: "O WhatsApp não aceitou o envio. Confira a conexão na Z-API." }, 502);
+      // Igual a uma mensagem digitada pela loja no WhatsApp: guarda a lista no historico do robo e pausa 3 min (com preco) ou 1h.
+      // Antes so registrava e pausava 1h: o cliente respondia "manda com aro" e o robo perguntava "qual o modelo?" (26/12 Marcelo, Bruno).
+      if (deps.daLoja && !texto.startsWith("/")) { await deps.daLoja(env, tel, texto); return json({ ok: true }); }
       await registrar(env, tel, "loja", texto);
       await deps.pausar(env, tel, 3600);
       await estado(env, tel, { aguardando: 0, motivo: "", pausa_ate: agora + 3600000 });
