@@ -1315,7 +1315,7 @@ function dataSP(d = new Date()) {
 }
 // Excecoes de calendario fixas no codigo (somam com a config "dias_fechados" do D1)
 const FECHADOS_FIXOS = new Set(["2026-12-25", "2027-01-01", "2027-01-02"]); // Natal e Ano Novo
-const FECHA_ANTES = { "2026-12-26": 12 * 60 }; // sabado 26/12: 8h30 as 12h
+const FECHA_ANTES = { "2026-12-26": 12 * 60, "2026-12-30": 17 * 60 }; // sabado 26/12: 8h30 as 12h
 function diaFechado(d = new Date()) { const k = dataSP(d); return DIAS_FECHADOS.has(k) || FECHADOS_FIXOS.has(k); }
 function fechaMin(d, dia) { return FECHA_ANTES[dataSP(d)] || (dia === "Sat" ? 13 * 60 : 18 * 60); }
 function minutoSP(d) {
