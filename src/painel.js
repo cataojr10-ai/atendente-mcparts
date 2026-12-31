@@ -1,6 +1,7 @@
 // Painel de atendimento da M&C Parts (conversas, fila, pausa do robo, regras)
 // Dados no D1 (binding DB). Senha no segredo PAINEL_SENHA. Endereco: /painel
 
+import { ANO_NOVO_B64 } from "./anonovo.js";
 import { resumoDoDia, resumoEmTexto } from "./resumo.js";
 import { relatorioSemEstoque } from "./semestoque.js";
 
@@ -197,7 +198,7 @@ export async function painel(request, env, url, deps) {
     if (rota === "enviar-imagem" && request.method === "POST") {
       // 31/12: manda uma imagem (base64) ao cliente sem pausar o robo; registra no historico.
       const tel = soNumero(corpo.tel);
-      const b64 = String(corpo.base64 || "").replace(/^data:[^,]*,/, "").replace(/\s+/g, "");
+      const b64 = String(corpo.padrao === "ano-novo" ? ANO_NOVO_B64 : corpo.base64 || "").replace(/^data:[^,]*,/, "").replace(/\s+/g, "");
       if (!tel || !b64 || b64.length > 3000000 || !deps.enviarImagem) return json({ erro: "Imagem ou conversa inválida" }, 400);
       const legenda = String(corpo.legenda || "").slice(0, 1000);
       const ok = await deps.enviarImagem(env, tel, b64, String(corpo.mime || "image/jpeg"), legenda);
