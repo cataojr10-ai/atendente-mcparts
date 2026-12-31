@@ -194,6 +194,17 @@ export async function painel(request, env, url, deps) {
       await estado(env, tel, { aguardando: 0, motivo: "", pausa_ate: agora + 3600000 });
       return json({ ok: true });
     }
+    if (rota === "enviar-imagem" && request.method === "POST") {
+      // 31/12: manda uma imagem (base64) ao cliente sem pausar o robo; registra no historico.
+      const tel = soNumero(corpo.tel);
+      const b64 = String(corpo.base64 || "").replace(/^data:[^,]*,/, "").replace(/\s+/g, "");
+      if (!tel || !b64 || b64.length > 3000000 || !deps.enviarImagem) return json({ erro: "Imagem ou conversa inválida" }, 400);
+      const legenda = String(corpo.legenda || "").slice(0, 1000);
+      const ok = await deps.enviarImagem(env, tel, b64, String(corpo.mime || "image/jpeg"), legenda);
+      if (!ok) return json({ erro: "O WhatsApp não aceitou o envio. Confira a conexão na Z-API." }, 502);
+      await registrar(env, tel, "loja", "[Imagem enviada]" + (legenda ? " " + legenda : ""));
+      return json({ ok: true });
+    }
     if (rota === "acao" && request.method === "POST") {
       const tel = soNumero(corpo.tel);
       if (!tel) return json({ erro: "Conversa inválida" }, 400);

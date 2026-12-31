@@ -759,6 +759,20 @@ async function enviarZapi(env, tel, texto) {
   if (id) { await env.MEMORIA.put("enviado:" + id, "1", { expirationTtl: 60 * 30 }); await guardarMsg(env, id, texto); }
   return r.ok;
 }
+// 31/12: envia uma imagem (base64, sem pausar o robo). Usada pelo painel (/painel/api/enviar-imagem) para a foto de Ano Novo.
+async function enviarImagemZapi(env, tel, base64, mime, legenda) {
+  const url = `https://api.z-api.io/instances/${(String(env.ZAPI_INSTANCE).match(/instances\/([A-Za-z0-9]+)/) || [0, String(env.ZAPI_INSTANCE).trim()])[1]}/token/${String(env.ZAPI_TOKEN).trim()}/send-image`;
+  const r = await fetch(url, {
+    method: "POST",
+    headers: { "Client-Token": String(env.ZAPI_CLIENT_TOKEN).trim(), "content-type": "application/json" },
+    body: JSON.stringify({ phone: tel, image: `data:${mime || "image/jpeg"};base64,${base64}`, caption: legenda || "" }),
+  });
+  const j = await r.json().catch(() => ({}));
+  console.log("envio imagem", String(tel).slice(-4), r.status, JSON.stringify(j).slice(0, 200));
+  const id = j.messageId || j.zaapId || j.id;
+  if (id) await env.MEMORIA.put("enviado:" + id, "1", { expirationTtl: 60 * 30 }); // o webhook nao trata como mensagem da loja (nao pausa o robo)
+  return r.ok;
+}
 async function enviarMeta(env, tel, texto) {
   const r = await fetch(`https://graph.facebook.com/v21.0/${env.META_PHONE_ID}/messages`, {
     method: "POST",
@@ -2069,6 +2083,7 @@ export default {
         enviar: (e, tel, txt) => (e.OMNI_SECRET ? enviarOmni : enviarZapi)(e, tel, txt),
         pausar: (e, tel, seg) => e.MEMORIA.put("pausa:" + tel, "1", { expirationTtl: seg }),
         despausar,
+        enviarImagem: enviarImagemZapi,
         daLoja: (e, tel, txt) => mensagemDaLoja(e, tel, txt, enviarZapi), // 26/12: lista mandada pelo painel entra no historico do robo
         testar: (e, msg) => responder(e, "teste", msg),
         regrasPadrao: instrucoes("{AGORA}"),
