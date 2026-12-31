@@ -202,7 +202,7 @@ export async function painel(request, env, url, deps) {
       if (!tel || !b64 || b64.length > 3000000 || !deps.enviarImagem) return json({ erro: "Imagem ou conversa inválida" }, 400);
       const legenda = String(corpo.legenda || "").slice(0, 1000);
       const ok = await deps.enviarImagem(env, tel, b64, String(corpo.mime || "image/jpeg"), legenda);
-      if (!ok) return json({ erro: "O WhatsApp não aceitou o envio. Confira a conexão na Z-API." }, 502);
+      if (!ok) return json({ erro: "O WhatsApp não aceitou o envio. Confira a conexão na Z-API.", detalhe: env.__ultimoEnvioImagem || "" }, 502);
       await registrar(env, tel, "loja", "[Imagem enviada]" + (legenda ? " " + legenda : ""));
       return json({ ok: true });
     }
