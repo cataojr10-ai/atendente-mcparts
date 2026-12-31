@@ -769,6 +769,7 @@ async function enviarImagemZapi(env, tel, base64, mime, legenda) {
   });
   const j = await r.json().catch(() => ({}));
   console.log("envio imagem", String(tel).slice(-4), r.status, JSON.stringify(j).slice(0, 200));
+  env.__ultimoEnvioImagem = r.status + " " + JSON.stringify(j).slice(0, 300);
   const id = j.messageId || j.zaapId || j.id;
   if (id) await env.MEMORIA.put("enviado:" + id, "1", { expirationTtl: 60 * 30 }); // o webhook nao trata como mensagem da loja (nao pausa o robo)
   return r.ok;
