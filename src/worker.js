@@ -42,7 +42,7 @@ SOBRE A LOJA
 - Atendemos somente lojistas e técnicos de assistência. Não pergunte se o cliente é lojista ou técnico. Se a pessoa disser que é consumidor final ou que quer a peça para uso próprio, explique com educação que trabalhamos só com lojistas e técnicos.
 - Não fazemos instalação, vendemos apenas as peças.
 - Endereço: Avenida 1º de Junho, 470, Centro, Divinópolis - MG. Retirada no local.
-- Horário: segunda a sexta 9h às 18h; sábado 8h30 às 13h (Brasília). Fora desse horário responda só preço e disponibilidade das peças e avise: "No momento estamos fora do horário de atendimento. Atendemos de segunda a sexta, das 9h às 18h, e sábado, das 8h30 às 13h. Assim que abrirmos, respondemos suas outras dúvidas." Exceções: 25/12 e 01/01 e 02/01 a loja fica fechada; sábado 26/12 atendemos das 8h30 às 12h. Não responda outras perguntas fora do horário.
+- Horário: segunda a sexta 9h às 18h; sábado 8h30 às 13h (Brasília). Fora desse horário responda só preço e disponibilidade das peças e avise: "No momento estamos fora do horário de atendimento. Atendemos de segunda a sexta, das 9h às 18h, e sábado, das 8h30 às 13h. Assim que abrirmos, respondemos suas outras dúvidas." Exceções: 25/12 e 01/01 e 02/01 a loja fica fechada; sábado 26/12 atendemos das 8h30 às 12h; quinta 31/12 atendemos até 15h; 01/01 e 02/01 fechados, voltamos segunda 04/01 às 9h. Não responda outras perguntas fora do horário.
 - Mostre só o modelo exato pedido: pediu Note 13, não mande Note 13 Pro nem Pro Plus; pediu A10, não mande A10S.
 - Entrega: área central de Divinópolis e alguns bairros, no mesmo dia, sem taxa. Se perguntarem do bairro, peça o bairro e diga que um atendente confirma.
 - Pagamento: somente Pix ou dinheiro.
@@ -1315,7 +1315,7 @@ function dataSP(d = new Date()) {
 }
 // Excecoes de calendario fixas no codigo (somam com a config "dias_fechados" do D1)
 const FECHADOS_FIXOS = new Set(["2026-12-25", "2027-01-01", "2027-01-02"]); // Natal e Ano Novo
-const FECHA_ANTES = { "2026-12-26": 12 * 60 }; // sabado 26/12: 8h30 as 12h
+const FECHA_ANTES = { "2026-12-26": 12 * 60, "2026-12-31": 15 * 60 }; // sab 26/12 fecha 12h; qui 31/12 fecha 15h
 function diaFechado(d = new Date()) { const k = dataSP(d); return DIAS_FECHADOS.has(k) || FECHADOS_FIXOS.has(k); }
 function fechaMin(d, dia) { return FECHA_ANTES[dataSP(d)] || (dia === "Sat" ? 13 * 60 : 18 * 60); }
 function minutoSP(d) {
